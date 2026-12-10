@@ -20,7 +20,7 @@ function recordWithThreshold(threshold: number): WalletRecord {
   return {
     schemaVersion: 1,
     rule: { enabled: true, threshold, activatedAt: 1_700_000_000_000 },
-    checkpoint: { floor: 1_700_000_000_000, keys: ['k1'] },
+    checkpoint: { floor: 1_700_000_000_000, keys: [{ key: 'k1', time: 1_700_000_000_000 }] },
     alerts: [],
   };
 }
@@ -97,7 +97,11 @@ describe('wallet record storage', () => {
       ['a non-boolean enabled flag', { ...valid, rule: { ...valid.rule, enabled: 'yes' } }],
       ['alerts that are not an array', { ...valid, alerts: {} }],
       ['an alert with a bad side', { ...valid, alerts: [{ ...alertNumber(1), side: 'X' }] }],
-      ['a checkpoint with non-string keys', { ...valid, checkpoint: { floor: 1, keys: [1] } }],
+      ['a checkpoint with bare string keys', { ...valid, checkpoint: { floor: 1, keys: ['k1'] } }],
+      [
+        'a checkpoint entry without a time',
+        { ...valid, checkpoint: { floor: 1, keys: [{ key: 'k1' }] } },
+      ],
       ['a checkpoint with a string floor', { ...valid, checkpoint: { floor: '1', keys: [] } }],
     ];
 
@@ -153,7 +157,10 @@ describe('wallet record storage', () => {
   });
 
   it('caps checkpoint keys at MAX_CHECKPOINT_KEYS on load', async () => {
-    const keys = Array.from({ length: MAX_CHECKPOINT_KEYS + 500 }, (_, index) => `k${index}`);
+    const keys = Array.from({ length: MAX_CHECKPOINT_KEYS + 500 }, (_, index) => ({
+      key: `k${index}`,
+      time: index,
+    }));
     await storeRaw('alice', { ...recordWithThreshold(1), checkpoint: { floor: 1, keys } });
     const loaded = await loadWalletRecord('alice', address);
     expect(loaded.checkpoint?.keys).toHaveLength(MAX_CHECKPOINT_KEYS);

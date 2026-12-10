@@ -1,3 +1,5 @@
+import type { StoredAlert } from '../storage/store';
+import { formatUsd } from '../core/fills';
 import type { SyncStatus } from '../core/feed';
 import type { ConnectionStatus } from '../core/socket';
 
@@ -74,4 +76,9 @@ export function syncStatusText(syncStatus: SyncStatus, context: SyncContext): st
     case 'synced':
       return null;
   }
+}
+
+export function alertSummary(alert: StoredAlert): string {
+  const side = alert.side === 'B' ? 'Buy' : 'Sell';
+  return `${alert.coin} ${side} ${formatUsd(alert.notional)}`;
 }

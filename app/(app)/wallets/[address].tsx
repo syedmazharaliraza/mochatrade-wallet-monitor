@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef } from 'react';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useDeferredValue, useMemo, useRef } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -21,6 +21,7 @@ import {
 import { useSession, useWalletFeed, useWalletFilters } from '../../../src/core/session';
 import { colors } from '../../../src/ui/colors';
 import { FillRow } from '../../../src/ui/FillRow';
+import { AlertSettings } from '../../../src/ui/AlertSettings';
 import { FilterBar } from '../../../src/ui/FilterBar';
 import { GapNotice } from '../../../src/ui/GapNotice';
 import { Notice } from '../../../src/ui/Notice';
@@ -75,9 +76,9 @@ function WalletActivity({ wallet }: { wallet: WalletConfig }) {
     [pendingFills, appliedFilters],
   );
 
-  useEffect(() => {
-    return openWallet(wallet.address);
-  }, [openWallet, wallet.address]);
+  // The banner and inbox can push another wallet on top of this one, so the selection is taken
+  // again whenever this screen regains focus.
+  useFocusEffect(useCallback(() => openWallet(wallet.address), [openWallet, wallet.address]));
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -133,6 +134,7 @@ function WalletActivity({ wallet }: { wallet: WalletConfig }) {
         </Text>
         <WalletStatus address={wallet.address} onRetry={handleRetry} />
       </View>
+      <AlertSettings address={wallet.address} label={wallet.label} />
       <FilterBar filters={filters} onChange={handleFiltersChange} />
     </View>
   );

@@ -21,7 +21,7 @@ function ruleRecord(threshold: number): WalletRecord {
   return {
     schemaVersion: 1,
     rule: { enabled: true, threshold, activatedAt: 1_700_000_000_000 },
-    checkpoint: { floor: 1_700_000_000_000, keys: ['k'] },
+    checkpoint: { floor: 1_700_000_000_000, keys: [{ key: 'k', time: 1_700_000_000_000 }] },
     alerts: [
       {
         id: 'a1',

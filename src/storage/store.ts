@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const MAX_STORED_ALERTS = 50;
 export const MAX_CHECKPOINT_KEYS = 500;
-const MAX_THRESHOLD = 1e12;
+export const MAX_THRESHOLD = 1e12;
 
 export interface AlertRule {
   enabled: boolean;
@@ -10,9 +10,15 @@ export interface AlertRule {
   activatedAt: number;
 }
 
+export interface CheckpointEntry {
+  key: string;
+  time: number;
+}
+
+// Entries are ordered oldest to newest.
 export interface Checkpoint {
   floor: number;
-  keys: string[];
+  keys: CheckpointEntry[];
 }
 
 export interface StoredAlert {
@@ -80,14 +86,19 @@ function parseCheckpoint(value: unknown): Checkpoint | null | undefined {
   if (typeof floor !== 'number' || !Number.isFinite(floor) || !Array.isArray(keys)) {
     return undefined;
   }
-  const validKeys: string[] = [];
-  for (const key of keys) {
-    if (typeof key !== 'string') {
+  const validKeys: CheckpointEntry[] = [];
+  for (const entry of keys) {
+    if (
+      !isObject(entry) ||
+      typeof entry.key !== 'string' ||
+      typeof entry.time !== 'number' ||
+      !Number.isFinite(entry.time)
+    ) {
       return undefined;
     }
-    validKeys.push(key);
+    validKeys.push({ key: entry.key, time: entry.time });
   }
-  return { floor, keys: validKeys.slice(0, MAX_CHECKPOINT_KEYS) };
+  return { floor, keys: validKeys.slice(-MAX_CHECKPOINT_KEYS) };
 }
 
 function parseAlert(value: unknown): StoredAlert | undefined {

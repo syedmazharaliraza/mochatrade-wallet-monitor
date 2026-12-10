@@ -6,9 +6,14 @@ import {
   clearActiveProfileId,
   loadActiveProfileId,
   loadWalletRecord,
+  MAX_STORED_ALERTS,
   saveActiveProfileId,
+  saveWalletRecord,
+  type StoredAlert,
   type WalletRecord,
+  createDefaultRecord,
 } from '../storage/store';
+import { decide, EMPTY_CHECKPOINT, parseThreshold, type ThresholdResult } from './alerts';
 import {
   createFeedStore,
   DEFAULT_FILTERS,
@@ -50,6 +55,16 @@ interface RecordsState {
   byAddress: Readonly<Record<string, WalletRecord>>;
 }
 
+// The newest alert, shown briefly as an in-app banner.
+interface BannerState {
+  latest: { address: string; alert: StoredAlert } | null;
+}
+
+export interface AlertRuleInput {
+  enabled: boolean;
+  threshold: string;
+}
+
 export type AuthStatus = 'restoring' | 'signedOut' | 'signedIn';
 
 export interface AuthState {
@@ -64,12 +79,18 @@ export interface Session {
   // One shared tick so relative times ("3 h ago") update without a timer per row.
   clockStore: StoreApi<ClockState>;
   recordsStore: StoreApi<RecordsState>;
+  bannerStore: StoreApi<BannerState>;
   start: () => void;
   dispose: () => void;
   openWallet: (address: string) => () => void;
   loadOlder: (address: string) => void;
   retrySync: (address: string) => void;
   setWalletFilters: (address: string, filters: WalletFilters) => void;
+  setForeground: (isForeground: boolean) => void;
+  saveAlertRule: (address: string, input: AlertRuleInput) => ThresholdResult;
+  markAlertRead: (address: string, alertId: string) => void;
+  markAllAlertsRead: () => void;
+  dismissBanner: () => void;
 }
 
 // The wallet whose screen is open. Every continuation of its async work checks that it is still
@@ -95,6 +116,7 @@ const MIN_OLDER_WINDOW_MS = 60_000;
 const MAX_OLDER_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const FIRST_OLDER_WINDOW_MS = 60 * 60 * 1000;
 const CLOCK_INTERVAL_MS = 15_000;
+const BANNER_DURATION_MS = 5_000;
 
 function coverageOf(range: TimeRange | null): IngestCoverage {
   return range === null ? {} : { range };
@@ -122,6 +144,7 @@ export function createSession(
   const filtersStore = createStore<FiltersState>(() => ({ byAddress: {} }));
   const clockStore = createStore<ClockState>(() => ({ now: Date.now() }));
   const recordsStore = createStore<RecordsState>(() => ({ isLoaded: false, byAddress: {} }));
+  const bannerStore = createStore<BannerState>(() => ({ latest: null }));
   const lazyHistoryRequested = new Set<string>();
   const inFlightFetches = new Map<string, Promise<ParsedFills | null>>();
   const loadedHistory = new Set<string>();
@@ -133,6 +156,8 @@ export function createSession(
   let isRunning = false;
   let socket: FeedSocket | null = null;
   let clockTimer: ReturnType<typeof setInterval> | null = null;
+  let bannerTimer: ReturnType<typeof setTimeout> | null = null;
+  let isForeground = true;
 
   // Screens open wallets in effects that run before the session starts (and again after a
   // StrictMode dispose), so a fresh controller is made on demand once the old one was aborted.
@@ -496,6 +521,69 @@ export function createSession(
     return byAddress;
   }
 
+  // The record and its alerts are written in one call so an alert and its checkpoint stay atomic.
+  function commitRecord(address: string, record: WalletRecord): void {
+    recordsStore.setState((state) => ({
+      byAddress: { ...state.byAddress, [address]: record },
+    }));
+    saveWalletRecord(profileId, address, record);
+  }
+
+  function clearBannerTimer(): void {
+    if (bannerTimer !== null) {
+      clearTimeout(bannerTimer);
+      bannerTimer = null;
+    }
+  }
+
+  function dismissBanner(): void {
+    clearBannerTimer();
+    bannerStore.setState({ latest: null });
+  }
+
+  function showBanner(address: string, alert: StoredAlert): void {
+    clearBannerTimer();
+    bannerStore.setState({ latest: { address, alert } });
+    bannerTimer = setTimeout(dismissBanner, BANNER_DURATION_MS);
+  }
+
+  // Check and mark run in one synchronous pass over the batch, so a fill delivered twice
+  // yields one alert.
+  function evaluateLiveFills(address: string, fills: ParsedFills['fills']): void {
+    const { isLoaded, byAddress } = recordsStore.getState();
+    const record = byAddress[address];
+    if (!isLoaded || record === undefined || record.rule === null || !record.rule.enabled) {
+      return;
+    }
+    const initialCheckpoint = record.checkpoint ?? EMPTY_CHECKPOINT;
+    let checkpoint = initialCheckpoint;
+    const created: StoredAlert[] = [];
+    const now = Date.now();
+    for (const fill of fills) {
+      const decision = decide(record.rule, checkpoint, fill, { isLive: true, isForeground, now });
+      checkpoint = decision.checkpoint;
+      if (decision.alert !== null) {
+        created.push(decision.alert);
+      }
+    }
+    if (checkpoint === initialCheckpoint) {
+      return;
+    }
+    created.sort((a, b) => b.time - a.time);
+    commitRecord(address, {
+      ...record,
+      checkpoint,
+      alerts:
+        created.length === 0
+          ? record.alerts
+          : [...created, ...record.alerts].slice(0, MAX_STORED_ALERTS),
+    });
+    const newest = created[0];
+    if (newest !== undefined) {
+      showBanner(address, newest);
+    }
+  }
+
   function connect(): void {
     socket = createFeedSocket({
       // Errors arrive after the socket opens, so going live is the point where an old one is stale.
@@ -514,6 +602,7 @@ export function createSession(
           afterSnapshot(user, feedStore);
           return;
         }
+        evaluateLiveFills(user, parsed.fills);
         feedStore.getState().ingest(parsed.fills);
         // After a drop the window stays frozen even if a batch was still queued.
         if (parsed.rawNewestTime !== null && feedStore.getState().isSubscribed) {
@@ -539,6 +628,7 @@ export function createSession(
     filtersStore,
     clockStore,
     recordsStore,
+    bannerStore,
 
     start: () => {
       if (isRunning) {
@@ -570,6 +660,7 @@ export function createSession(
         clearInterval(clockTimer);
         clockTimer = null;
       }
+      dismissBanner();
       lazyHistoryRequested.clear();
       inFlightFetches.clear();
       loadedHistory.clear();
@@ -618,6 +709,62 @@ export function createSession(
 
     setWalletFilters: (address, filters) =>
       filtersStore.setState((state) => ({ byAddress: { ...state.byAddress, [address]: filters } })),
+
+    setForeground: (nextIsForeground) => {
+      isForeground = nextIsForeground;
+    },
+
+    saveAlertRule: (address, input) => {
+      const threshold = parseThreshold(input.threshold);
+      const { isLoaded, byAddress } = recordsStore.getState();
+      if (!threshold.isValid || !isLoaded || !feedStores.has(address)) {
+        return threshold;
+      }
+      const record = byAddress[address] ?? createDefaultRecord();
+      const previous = record.rule;
+      const isActivation =
+        input.enabled &&
+        (previous === null || !previous.enabled || previous.threshold !== threshold.value);
+      // The device clock is the reference: fills at or after this time may alert.
+      const activatedAt = isActivation || previous === null ? Date.now() : previous.activatedAt;
+      commitRecord(address, {
+        ...record,
+        rule: { enabled: input.enabled, threshold: threshold.value, activatedAt },
+      });
+      return threshold;
+    },
+
+    markAlertRead: (address, alertId) => {
+      const record = recordsStore.getState().byAddress[address];
+      if (record === undefined || !record.alerts.some((a) => a.id === alertId && !a.read)) {
+        return;
+      }
+      commitRecord(address, {
+        ...record,
+        alerts: record.alerts.map((a) => (a.id === alertId ? { ...a, read: true } : a)),
+      });
+    },
+
+    markAllAlertsRead: () => {
+      const changed: Record<string, WalletRecord> = {};
+      for (const [address, record] of Object.entries(recordsStore.getState().byAddress)) {
+        if (record.alerts.some((a) => !a.read)) {
+          changed[address] = {
+            ...record,
+            alerts: record.alerts.map((a) => ({ ...a, read: true })),
+          };
+        }
+      }
+      if (Object.keys(changed).length === 0) {
+        return;
+      }
+      recordsStore.setState((state) => ({ byAddress: { ...state.byAddress, ...changed } }));
+      for (const [address, record] of Object.entries(changed)) {
+        saveWalletRecord(profileId, address, record);
+      }
+    },
+
+    dismissBanner,
   };
 }
 
@@ -688,6 +835,16 @@ export function useWalletFeed<Selected>(
 export function useWalletFilters(address: string): WalletFilters {
   const { filtersStore } = useSession();
   return useStore(filtersStore, (state) => state.byAddress[address] ?? DEFAULT_FILTERS);
+}
+
+export function useUnreadAlertCount(): number {
+  const { recordsStore } = useSession();
+  return useStore(recordsStore, (state) =>
+    Object.values(state.byAddress).reduce(
+      (total, record) => total + record.alerts.filter((alert) => !alert.read).length,
+      0,
+    ),
+  );
 }
 
 export function useNow(): number {
