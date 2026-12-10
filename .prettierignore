@@ -1,0 +1,8 @@
+*.md
+android/
+ios/
+dist/
+.expo/
+node_modules/
+test/fixtures/
+package-lock.json
