@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useDeferredValue, useMemo, useRef } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -18,6 +18,7 @@ import {
   type SyncStatus,
   type WalletFilters,
 } from '../../../src/core/feed';
+import { markLoad } from '../../../src/core/loadMarks';
 import { useSession, useWalletFeed, useWalletFilters } from '../../../src/core/session';
 import { colors } from '../../../src/ui/colors';
 import { FillRow } from '../../../src/ui/FillRow';
@@ -81,6 +82,23 @@ function WalletActivity({ wallet }: { wallet: WalletConfig }) {
   // The banner and inbox can push another wallet on top of this one, so the selection is taken
   // again whenever this screen regains focus.
   useFocusEffect(useCallback(() => openWallet(wallet.address), [openWallet, wallet.address]));
+
+  // Snapshot rows can be on screen before the history response; the chain ends at the loaded list.
+  const isHistoryVisible = visibleRows.length > 0 && syncStatus !== 'loading';
+  useEffect(() => {
+    if (!isHistoryVisible) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The frame callback runs before paint; the timeout lands after the frame was painted.
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => markLoad('firstRow:paint'), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [isHistoryVisible]);
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {

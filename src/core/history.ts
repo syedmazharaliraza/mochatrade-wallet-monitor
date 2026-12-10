@@ -235,7 +235,7 @@ export async function fetchUserFills(
   return parseFills(items);
 }
 
-export async function fetchUserFillsByTime(
+async function fetchUserFillsByTime(
   queue: RequestQueue,
   address: string,
   startTime: number,

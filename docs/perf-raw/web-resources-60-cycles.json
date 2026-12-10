@@ -1,0 +1,224 @@
+{
+  "baseUrl": "http://localhost:5070",
+  "cycles": 60,
+  "date": "2026-12-10T03:26:36.169Z",
+  "browser": "158.0.8127.108",
+  "before": {
+    "label": "watchlist, before cycles",
+    "jsHeapUsedMB": 6.95,
+    "listeners": 215,
+    "openSockets": 1,
+    "totalSocketsCreated": 1,
+    "activeIntervals": 2,
+    "pendingTimeouts": 1,
+    "domNodes": 76
+  },
+  "after": {
+    "label": "watchlist, after cycles",
+    "jsHeapUsedMB": 10.37,
+    "listeners": 220,
+    "openSockets": 1,
+    "totalSocketsCreated": 1,
+    "activeIntervals": 2,
+    "pendingTimeouts": 1,
+    "domNodes": 76
+  },
+  "samples": [
+    {
+      "label": "after 10 cycles",
+      "jsHeapUsedMB": 9.43,
+      "listeners": 220,
+      "openSockets": 1,
+      "totalSocketsCreated": 1,
+      "activeIntervals": 2,
+      "pendingTimeouts": 2,
+      "domNodes": 76
+    },
+    {
+      "label": "after 20 cycles",
+      "jsHeapUsedMB": 9.71,
+      "listeners": 220,
+      "openSockets": 1,
+      "totalSocketsCreated": 1,
+      "activeIntervals": 2,
+      "pendingTimeouts": 1,
+      "domNodes": 76
+    },
+    {
+      "label": "after 30 cycles",
+      "jsHeapUsedMB": 9.94,
+      "listeners": 220,
+      "openSockets": 1,
+      "totalSocketsCreated": 1,
+      "activeIntervals": 2,
+      "pendingTimeouts": 1,
+      "domNodes": 76
+    },
+    {
+      "label": "after 40 cycles",
+      "jsHeapUsedMB": 10.18,
+      "listeners": 220,
+      "openSockets": 1,
+      "totalSocketsCreated": 1,
+      "activeIntervals": 2,
+      "pendingTimeouts": 1,
+      "domNodes": 76
+    },
+    {
+      "label": "after 50 cycles",
+      "jsHeapUsedMB": 10.27,
+      "listeners": 220,
+      "openSockets": 1,
+      "totalSocketsCreated": 1,
+      "activeIntervals": 2,
+      "pendingTimeouts": 1,
+      "domNodes": 76
+    },
+    {
+      "label": "after 60 cycles",
+      "jsHeapUsedMB": 10.36,
+      "listeners": 220,
+      "openSockets": 1,
+      "totalSocketsCreated": 1,
+      "activeIntervals": 2,
+      "pendingTimeouts": 1,
+      "domNodes": 76
+    }
+  ],
+  "virtualization": {
+    "scrollerInfo": {
+      "scrollHeight": 317820,
+      "clientHeight": 836
+    },
+    "uniqueFillsFetchedOverRest": 8714,
+    "probes": [
+      {
+        "at": "top",
+        "scrollTop": 0,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 53,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "step 0",
+        "blankWhileScrolling": false,
+        "scrollTop": 752,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 67,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "step 40",
+        "blankWhileScrolling": false,
+        "scrollTop": 30832,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 67,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "step 80",
+        "blankWhileScrolling": false,
+        "scrollTop": 60912,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 67,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "step 120",
+        "blankWhileScrolling": false,
+        "scrollTop": 90992,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 67,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "step 160",
+        "blankWhileScrolling": false,
+        "scrollTop": 121072,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 67,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "step 200",
+        "blankWhileScrolling": false,
+        "scrollTop": 151152,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 67,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "step 240",
+        "blankWhileScrolling": false,
+        "scrollTop": 181232,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 67,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "step 280",
+        "blankWhileScrolling": false,
+        "scrollTop": 211312,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 67,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "step 320",
+        "blankWhileScrolling": false,
+        "scrollTop": 241392,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 67,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "step 360",
+        "blankWhileScrolling": false,
+        "scrollTop": 271472,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 67,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "bottom (settled 1s)",
+        "scrollTop": 300800,
+        "scrollHeight": 320956,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 65,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      },
+      {
+        "at": "back at top (settled 1s)",
+        "scrollTop": 0,
+        "scrollHeight": 324732,
+        "domNodesInList": 303,
+        "textElementsInList": 159,
+        "visibleTextBlocks": 53,
+        "sampleText": "0xf5d81a135f756ca16544e53c20fc20643ec3ad53 | Live · last trade just now | Alert | Save"
+      }
+    ]
+  }
+}

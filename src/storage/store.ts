@@ -10,7 +10,7 @@ export interface AlertRule {
   activatedAt: number;
 }
 
-export interface CheckpointEntry {
+interface CheckpointEntry {
   key: string;
   time: number;
 }
@@ -139,7 +139,7 @@ function parseAlerts(value: unknown): StoredAlert[] | undefined {
   return alerts.slice(0, MAX_STORED_ALERTS);
 }
 
-export function parseWalletRecord(value: unknown): WalletRecord | undefined {
+function parseWalletRecord(value: unknown): WalletRecord | undefined {
   if (!isObject(value) || value.schemaVersion !== 1) {
     return undefined;
   }

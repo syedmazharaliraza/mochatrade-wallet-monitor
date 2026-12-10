@@ -1,0 +1,42 @@
+=== run 1 (scroll) 2026-12-10 09:14:05 ===
+Total frames rendered: 1049
+Janky frames: 5 (0.48%)
+Janky frames (legacy): 963 (91.80%)
+50th percentile: 21ms
+90th percentile: 25ms
+95th percentile: 27ms
+99th percentile: 32ms
+Number Missed Vsync: 0
+Number High input latency: 2016
+Number Slow UI thread: 0
+Number Slow bitmap uploads: 0
+Number Slow issue draw commands: 5
+Number Frame deadline missed: 5
+=== run 2 (scroll) 2026-12-10 09:14:23 ===
+Total frames rendered: 1048
+Janky frames: 1 (0.10%)
+Janky frames (legacy): 1034 (98.66%)
+50th percentile: 21ms
+90th percentile: 23ms
+95th percentile: 25ms
+99th percentile: 28ms
+Number Missed Vsync: 0
+Number High input latency: 2094
+Number Slow UI thread: 0
+Number Slow bitmap uploads: 0
+Number Slow issue draw commands: 1
+Number Frame deadline missed: 1
+=== run 3 (scroll) 2026-12-10 09:14:40 ===
+Total frames rendered: 1047
+Janky frames: 1 (0.10%)
+Janky frames (legacy): 812 (77.55%)
+50th percentile: 20ms
+90th percentile: 23ms
+95th percentile: 24ms
+99th percentile: 27ms
+Number Missed Vsync: 0
+Number High input latency: 2092
+Number Slow UI thread: 0
+Number Slow bitmap uploads: 0
+Number Slow issue draw commands: 1
+Number Frame deadline missed: 1

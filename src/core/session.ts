@@ -26,6 +26,7 @@ import {
   type WalletFilters,
 } from './feed';
 import { FILLS_PAGE_LIMIT, SNAPSHOT_FILL_LIMIT, type ParsedFills } from './fills';
+import { cancelLoadMeasurement, markLoad } from './loadMarks';
 import {
   type RequestQueue,
   fetchRangeForward,
@@ -60,12 +61,12 @@ interface BannerState {
   latest: { address: string; alert: StoredAlert } | null;
 }
 
-export interface AlertRuleInput {
+interface AlertRuleInput {
   enabled: boolean;
   threshold: string;
 }
 
-export type AuthStatus = 'restoring' | 'signedOut' | 'signedIn';
+type AuthStatus = 'restoring' | 'signedOut' | 'signedIn';
 
 export interface AuthState {
   status: AuthStatus;
@@ -278,6 +279,7 @@ export function createSession(
     const { address, feedStore } = target;
     if (!loadedHistory.has(address)) {
       feedStore.getState().setSyncStatus('loading');
+      markLoad('fetch:start');
       const page = await fetchLatest(address, 'user');
       if (!isLive()) {
         return;
@@ -286,7 +288,9 @@ export function createSession(
         failSync(target);
         return;
       }
+      markLoad('fetch:end');
       applyLatestPage(feedStore, page);
+      markLoad('ingest:end');
       loadedHistory.add(address);
     }
     let pagesLeft = RECOVERY_MAX_PAGES;
@@ -766,6 +770,12 @@ export function createSession(
         needsResync: false,
       };
       selection = opened;
+      // Only a first load is measured; reopening a loaded wallet has no fetch to split out.
+      if (loadedHistory.has(address)) {
+        cancelLoadMeasurement();
+      } else {
+        markLoad('wallet:open');
+      }
       void runSync(opened);
       return () => closeSelection(opened);
     },

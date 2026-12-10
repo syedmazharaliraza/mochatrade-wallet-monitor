@@ -1,0 +1,189 @@
+{
+  "baseUrl": "http://localhost:5070",
+  "date": "2026-12-10T03:50:58.404Z",
+  "browser": "158.0.8127.108",
+  "fast4g": {
+    "offline": false,
+    "latency": 150,
+    "downloadThroughput": 209715.2,
+    "uploadThroughput": 96000
+  },
+  "fcp_unthrottled": {
+    "runs": 5,
+    "median": 768,
+    "min": 752,
+    "max": 828,
+    "all": [828, 756, 752, 784, 768],
+    "samples": [
+      {
+        "fcp": 828,
+        "responseStart": 32.5,
+        "loadEventEnd": 160.70000000298023,
+        "bodyText": "Choose a demo profile | Each profile keeps"
+      },
+      {
+        "fcp": 756,
+        "responseStart": 2.0999999940395355,
+        "loadEventEnd": 102.79999999701977,
+        "bodyText": "Choose a demo profile | Each profile keeps"
+      },
+      {
+        "fcp": 752,
+        "responseStart": 4.200000002980232,
+        "loadEventEnd": 98.20000000298023,
+        "bodyText": "Choose a demo profile | Each profile keeps"
+      },
+      {
+        "fcp": 784,
+        "responseStart": 2.300000011920929,
+        "loadEventEnd": 107.1000000089407,
+        "bodyText": "Choose a demo profile | Each profile keeps"
+      },
+      {
+        "fcp": 768,
+        "responseStart": 2.5,
+        "loadEventEnd": 97.29999999701977,
+        "bodyText": "Choose a demo profile | Each profile keeps"
+      }
+    ]
+  },
+  "fcp_fast4g": {
+    "runs": 5,
+    "median": 2540,
+    "min": 2536,
+    "max": 2564,
+    "all": [2536, 2536, 2564, 2544, 2540],
+    "samples": [
+      {
+        "fcp": 2536,
+        "responseStart": 151.09999999403954,
+        "loadEventEnd": 1865.2000000029802,
+        "bodyText": "Choose a demo profile | Each profile keeps"
+      },
+      {
+        "fcp": 2536,
+        "responseStart": 151,
+        "loadEventEnd": 1876.7999999970198,
+        "bodyText": "Choose a demo profile | Each profile keeps"
+      },
+      {
+        "fcp": 2564,
+        "responseStart": 151,
+        "loadEventEnd": 1890.2000000029802,
+        "bodyText": "Choose a demo profile | Each profile keeps"
+      },
+      {
+        "fcp": 2544,
+        "responseStart": 151.20000000298023,
+        "loadEventEnd": 1872,
+        "bodyText": "Choose a demo profile | Each profile keeps"
+      },
+      {
+        "fcp": 2540,
+        "responseStart": 150.79999999701977,
+        "loadEventEnd": 1874.7000000029802,
+        "bodyText": "Choose a demo profile | Each profile keeps"
+      }
+    ]
+  },
+  "walletOpen": {
+    "opens": [
+      {
+        "markCounts": {
+          "wallet:open": 1,
+          "fetch:start": 1,
+          "fetch:end": 1,
+          "ingest:end": 1,
+          "firstRow:paint": 1
+        },
+        "requestMs": 890.6000000089407,
+        "ingestMs": 2.3999999910593033,
+        "ingestToPaintMs": 8.5,
+        "openToFetchStartMs": 0.20000000298023224,
+        "openToFirstRowMs": 901.7000000029802,
+        "firstSnapshotOrHistoryRowSeenMs": 15
+      },
+      {
+        "markCounts": {
+          "wallet:open": 1,
+          "fetch:start": 1,
+          "fetch:end": 1,
+          "ingest:end": 1,
+          "firstRow:paint": 1
+        },
+        "requestMs": 549.5,
+        "ingestMs": 2.0999999940395355,
+        "ingestToPaintMs": 10.400000005960464,
+        "openToFetchStartMs": 0.30000001192092896,
+        "openToFirstRowMs": 562.3000000119209,
+        "firstSnapshotOrHistoryRowSeenMs": 15.800000011920929
+      },
+      {
+        "markCounts": {
+          "wallet:open": 1,
+          "fetch:start": 1,
+          "fetch:end": 1,
+          "ingest:end": 1,
+          "firstRow:paint": 1
+        },
+        "requestMs": 717.3000000119209,
+        "ingestMs": 1.5,
+        "ingestToPaintMs": 7.5,
+        "openToFetchStartMs": 0.19999998807907104,
+        "openToFirstRowMs": 726.5,
+        "firstSnapshotOrHistoryRowSeenMs": 10.199999988079071
+      },
+      {
+        "markCounts": {
+          "wallet:open": 1,
+          "fetch:start": 1,
+          "fetch:end": 1,
+          "ingest:end": 1,
+          "firstRow:paint": 1
+        },
+        "requestMs": 710,
+        "ingestMs": 1.2000000029802322,
+        "ingestToPaintMs": 7.199999988079071,
+        "openToFetchStartMs": 0.4000000059604645,
+        "openToFirstRowMs": 718.7999999970198,
+        "firstSnapshotOrHistoryRowSeenMs": 15.600000008940697
+      },
+      {
+        "markCounts": {
+          "wallet:open": 1,
+          "fetch:start": 1,
+          "fetch:end": 1,
+          "ingest:end": 1,
+          "firstRow:paint": 1
+        },
+        "requestMs": 852.6000000089407,
+        "ingestMs": 2.5999999940395355,
+        "ingestToPaintMs": 5.799999997019768,
+        "openToFetchStartMs": 0.3999999910593033,
+        "openToFirstRowMs": 861.3999999910593,
+        "firstSnapshotOrHistoryRowSeenMs": 13.599999994039536
+      }
+    ],
+    "request": {
+      "runs": 5,
+      "median": 717.3,
+      "min": 549.5,
+      "max": 890.6,
+      "all": [890.6, 549.5, 717.3, 710, 852.6]
+    },
+    "ingestToPainted": {
+      "runs": 5,
+      "median": 7.5,
+      "min": 5.8,
+      "max": 10.4,
+      "all": [8.5, 10.4, 7.5, 7.2, 5.8]
+    },
+    "openToFirstRow": {
+      "runs": 5,
+      "median": 726.5,
+      "min": 562.3,
+      "max": 901.7,
+      "all": [901.7, 562.3, 726.5, 718.8, 861.4]
+    }
+  }
+}

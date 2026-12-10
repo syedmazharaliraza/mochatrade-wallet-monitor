@@ -1,0 +1,292 @@
+{
+  "baseUrl": "http://localhost:5070",
+  "cycles": 200,
+  "date": "2026-12-10T03:56:31.211Z",
+  "browser": "158.0.8127.108",
+  "samples": [
+    {
+      "label": "cycle 0",
+      "jsHeapUsedMB": 6.96,
+      "listeners": 215,
+      "documents": 1,
+      "nodes": 124,
+      "openSockets": 1,
+      "pendingTimeouts": 1,
+      "activeIntervals": 2
+    },
+    {
+      "label": "cycle 25",
+      "jsHeapUsedMB": 9.56,
+      "listeners": 220,
+      "documents": 1,
+      "nodes": 124,
+      "openSockets": 1,
+      "pendingTimeouts": 1,
+      "activeIntervals": 2
+    },
+    {
+      "label": "cycle 50",
+      "jsHeapUsedMB": 10.04,
+      "listeners": 220,
+      "documents": 1,
+      "nodes": 124,
+      "openSockets": 1,
+      "pendingTimeouts": 1,
+      "activeIntervals": 2
+    },
+    {
+      "label": "cycle 75",
+      "jsHeapUsedMB": 10.31,
+      "listeners": 220,
+      "documents": 1,
+      "nodes": 124,
+      "openSockets": 1,
+      "pendingTimeouts": 1,
+      "activeIntervals": 2
+    },
+    {
+      "label": "cycle 100",
+      "jsHeapUsedMB": 10.45,
+      "listeners": 220,
+      "documents": 1,
+      "nodes": 124,
+      "openSockets": 1,
+      "pendingTimeouts": 1,
+      "activeIntervals": 2
+    },
+    {
+      "label": "cycle 125",
+      "jsHeapUsedMB": 10.52,
+      "listeners": 220,
+      "documents": 1,
+      "nodes": 124,
+      "openSockets": 1,
+      "pendingTimeouts": 1,
+      "activeIntervals": 2
+    },
+    {
+      "label": "cycle 150",
+      "jsHeapUsedMB": 10.66,
+      "listeners": 220,
+      "documents": 1,
+      "nodes": 124,
+      "openSockets": 1,
+      "pendingTimeouts": 2,
+      "activeIntervals": 2
+    },
+    {
+      "label": "cycle 175",
+      "jsHeapUsedMB": 10.73,
+      "listeners": 220,
+      "documents": 1,
+      "nodes": 124,
+      "openSockets": 1,
+      "pendingTimeouts": 1,
+      "activeIntervals": 2
+    },
+    {
+      "label": "cycle 200",
+      "jsHeapUsedMB": 10.77,
+      "listeners": 220,
+      "documents": 1,
+      "nodes": 124,
+      "openSockets": 1,
+      "pendingTimeouts": 1,
+      "activeIntervals": 2
+    }
+  ],
+  "topGrowthByConstructor": {
+    "bytesDeltaByNodeType": {
+      "synthetic": 0,
+      "native": 303016,
+      "string": 22376,
+      "object shape": 248,
+      "code": 665036,
+      "array": 6648,
+      "number": 4836,
+      "symbol": 0,
+      "closure": -132,
+      "object": 5864,
+      "concatenated string": 220,
+      "regexp": 0,
+      "sliced string": 0
+    },
+    "top": [
+      {
+        "constructor": "object:Object",
+        "countBefore": 11999,
+        "countAfter": 12106,
+        "countDelta": 107,
+        "bytesDelta": 5656
+      },
+      {
+        "constructor": "array:",
+        "countBefore": 533,
+        "countAfter": 533,
+        "countDelta": 0,
+        "bytesDelta": 5504
+      },
+      {
+        "constructor": "array:(object elements)",
+        "countBefore": 3793,
+        "countAfter": 3798,
+        "countDelta": 5,
+        "bytesDelta": 1320
+      },
+      {
+        "constructor": "object:Array",
+        "countBefore": 3988,
+        "countAfter": 3995,
+        "countDelta": 7,
+        "bytesDelta": 112
+      },
+      {
+        "constructor": "closure:",
+        "countBefore": 2367,
+        "countAfter": 2369,
+        "countDelta": 2,
+        "bytesDelta": 60
+      },
+      {
+        "constructor": "object:system / Context / scope @265689",
+        "countBefore": 4,
+        "countAfter": 5,
+        "countDelta": 1,
+        "bytesDelta": 40
+      },
+      {
+        "constructor": "object:system / Context / scope @142841",
+        "countBefore": 25,
+        "countAfter": 26,
+        "countDelta": 1,
+        "bytesDelta": 32
+      },
+      {
+        "constructor": "object:system / Context / scope @265703",
+        "countBefore": 4,
+        "countAfter": 5,
+        "countDelta": 1,
+        "bytesDelta": 32
+      },
+      {
+        "constructor": "closure:v",
+        "countBefore": 54,
+        "countAfter": 55,
+        "countDelta": 1,
+        "bytesDelta": 28
+      },
+      {
+        "constructor": "object:u",
+        "countBefore": 29,
+        "countAfter": 30,
+        "countDelta": 1,
+        "bytesDelta": 28
+      },
+      {
+        "constructor": "object:f",
+        "countBefore": 25,
+        "countAfter": 26,
+        "countDelta": 1,
+        "bytesDelta": 28
+      },
+      {
+        "constructor": "object:system / Context / scope @143269",
+        "countBefore": 25,
+        "countAfter": 26,
+        "countDelta": 1,
+        "bytesDelta": 28
+      },
+      {
+        "constructor": "object:system / Context / scope @265031",
+        "countBefore": 16,
+        "countAfter": 17,
+        "countDelta": 1,
+        "bytesDelta": 24
+      },
+      {
+        "constructor": "object:system / Context / scope @266991",
+        "countBefore": 2,
+        "countAfter": 3,
+        "countDelta": 1,
+        "bytesDelta": 24
+      },
+      {
+        "constructor": "object:system / Context / scope @65637",
+        "countBefore": 71,
+        "countAfter": 72,
+        "countDelta": 1,
+        "bytesDelta": 20
+      },
+      {
+        "constructor": "object:system / Context / scope @264839",
+        "countBefore": 16,
+        "countAfter": 17,
+        "countDelta": 1,
+        "bytesDelta": 20
+      },
+      {
+        "constructor": "closure:indexOf",
+        "countBefore": 13,
+        "countAfter": 13,
+        "countDelta": 0,
+        "bytesDelta": 0
+      },
+      {
+        "constructor": "closure:slice",
+        "countBefore": 21,
+        "countAfter": 21,
+        "countDelta": 0,
+        "bytesDelta": 0
+      },
+      {
+        "constructor": "closure:split",
+        "countBefore": 4,
+        "countAfter": 4,
+        "countDelta": 0,
+        "bytesDelta": 0
+      },
+      {
+        "constructor": "closure:substr",
+        "countBefore": 4,
+        "countAfter": 4,
+        "countDelta": 0,
+        "bytesDelta": 0
+      },
+      {
+        "constructor": "closure:toLowerCase",
+        "countBefore": 4,
+        "countAfter": 4,
+        "countDelta": 0,
+        "bytesDelta": 0
+      },
+      {
+        "constructor": "closure:toUpperCase",
+        "countBefore": 4,
+        "countAfter": 4,
+        "countDelta": 0,
+        "bytesDelta": 0
+      },
+      {
+        "constructor": "closure:replace",
+        "countBefore": 15,
+        "countAfter": 15,
+        "countDelta": 0,
+        "bytesDelta": 0
+      },
+      {
+        "constructor": "closure:fromCharCode",
+        "countBefore": 4,
+        "countAfter": 4,
+        "countDelta": 0,
+        "bytesDelta": 0
+      },
+      {
+        "constructor": "closure:RegExp",
+        "countBefore": 4,
+        "countAfter": 4,
+        "countDelta": 0,
+        "bytesDelta": 0
+      }
+    ]
+  }
+}

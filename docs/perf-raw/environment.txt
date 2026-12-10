@@ -1,0 +1,7 @@
+Measured 2026-12-10 (IST) on a release build with User Timing load marks.
+Machine: Apple M1 Pro, 16 GB RAM, macOS 27.0.1
+Android: AVD "mochatrade", Android 16 (API 36) google_apis arm64-v8a image, 1080x2400 @420dpi, 60 Hz, 4 CPU cores, 2 GB RAM, hw.gpu.enabled=no (software rendering). Emulator numbers are relative, not device-representative.
+Android build: npx expo run:android --variant release (debug-signed release, Hermes, minified JS bundle), package com.mochatrade.walletmonitor, fresh app data (pm clear), Demo user A, alerts off.
+Android network: emulator NAT through the host's home Wi-Fi/ISP, unthrottled, live api.hyperliquid.xyz.
+Web: headless Google Chrome 158 via playwright-core, production export served by "serve -s", viewport 420x900, unthrottled, live API.
+Web load run: 2026-12-10 09:21:47 served via serve -s on localhost:5070, Chrome 158 headless, Fast 4G = 150 ms latency, 1.6 Mbit/s down, 750 kbit/s up, no CPU throttle; fresh context + cache disabled per run.
