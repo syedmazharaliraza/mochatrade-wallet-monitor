@@ -2,9 +2,15 @@ import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { walletConfig, type WalletConfig } from '../../src/config/wallets';
-import { useConnectionError, useConnectionStatus, useWalletFeed } from '../../src/core/session';
+import { selectLatestFill } from '../../src/core/feed';
+import {
+  useConnectionError,
+  useConnectionStatus,
+  useNow,
+  useWalletFeed,
+} from '../../src/core/session';
 import { colors } from '../../src/ui/colors';
-import { liveStatusText } from '../../src/ui/liveStatusText';
+import { liveStatusText } from '../../src/ui/statusText';
 import { WalletRow } from '../../src/ui/WalletRow';
 
 interface WatchlistItemProps {
@@ -14,7 +20,8 @@ interface WatchlistItemProps {
 
 function WatchlistItem({ wallet, onSelect }: WatchlistItemProps) {
   const connection = useConnectionStatus();
-  const latestFill = useWalletFeed(wallet.address, (state) => state.fills[0]);
+  const latestFill = useWalletFeed(wallet.address, selectLatestFill);
+  const now = useNow();
   const syncStatus = useWalletFeed(wallet.address, (state) => state.syncStatus);
   const isSubscribed = useWalletFeed(wallet.address, (state) => state.isSubscribed);
   return (
@@ -23,6 +30,7 @@ function WatchlistItem({ wallet, onSelect }: WatchlistItemProps) {
       address={wallet.address}
       latestFill={latestFill}
       syncStatus={syncStatus}
+      now={now}
       liveStatus={liveStatusText(connection, isSubscribed)}
       onSelect={onSelect}
     />

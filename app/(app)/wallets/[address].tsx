@@ -1,49 +1,139 @@
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef } from 'react';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { findWallet, type WalletConfig } from '../../../src/config/wallets';
-import type { Fill } from '../../../src/core/fills';
-import { useConnectionStatus, useSession, useWalletFeed } from '../../../src/core/session';
+import {
+  filterRows,
+  isGapRow,
+  type FeedRow,
+  type SyncStatus,
+  type WalletFilters,
+} from '../../../src/core/feed';
+import { useSession, useWalletFeed, useWalletFilters } from '../../../src/core/session';
 import { colors } from '../../../src/ui/colors';
 import { FillRow } from '../../../src/ui/FillRow';
-import { liveStatusText } from '../../../src/ui/liveStatusText';
+import { FilterBar } from '../../../src/ui/FilterBar';
+import { GapNotice } from '../../../src/ui/GapNotice';
 import { Notice } from '../../../src/ui/Notice';
+import { OlderFooter } from '../../../src/ui/OlderFooter';
+import { WalletStatus } from '../../../src/ui/WalletStatus';
 
-function renderFill({ item }: { item: Fill }) {
-  return <FillRow fill={item} />;
+// Within this distance of the top the list follows new trades instead of holding them back.
+const FOLLOW_LATEST_OFFSET_PX = 120;
+const SCROLL_EVENT_THROTTLE_MS = 100;
+const PILL_MARGIN_PX = 12;
+
+// FlashList can call these with `undefined` for a stale index while `data` shrinks (for example
+// when a filter is cleared mid-scroll), so none of them may assume a row exists.
+function extractRowKey(row: FeedRow | undefined, index: number): string {
+  return row?.key ?? `missing-${index}`;
 }
 
-function extractFillKey(fill: Fill): string {
-  return fill.key;
+function rowType(row: FeedRow | undefined): 'gap' | 'fill' {
+  return isGapRow(row) ? 'gap' : 'fill';
+}
+
+function isFilterActive(filters: WalletFilters): boolean {
+  return filters.symbol.trim() !== '' || filters.side !== 'all';
 }
 
 function WalletActivity({ wallet }: { wallet: WalletConfig }) {
-  const { openWallet } = useSession();
-  const [attempt, setAttempt] = useState(0);
+  const { openWallet, loadOlder, retrySync, setWalletFilters } = useSession();
   const insets = useSafeAreaInsets();
-  const connection = useConnectionStatus();
-  const fills = useWalletFeed(wallet.address, (state) => state.fills);
+  const listRef = useRef<FlashListRef<FeedRow>>(null);
+  const isNearTopRef = useRef(true);
+  const rows = useWalletFeed(wallet.address, (state) => state.rows);
+  const pendingFills = useWalletFeed(wallet.address, (state) => state.pendingFills);
   const syncStatus = useWalletFeed(wallet.address, (state) => state.syncStatus);
-  const isSubscribed = useWalletFeed(wallet.address, (state) => state.isSubscribed);
+  const olderStatus = useWalletFeed(wallet.address, (state) => state.olderStatus);
+  const setFollowingLatest = useWalletFeed(wallet.address, (state) => state.setFollowingLatest);
+  const showPending = useWalletFeed(wallet.address, (state) => state.showPending);
+  const filters = useWalletFilters(wallet.address);
+
+  const deferredSymbol = useDeferredValue(filters.symbol);
+  const appliedFilters = useMemo<WalletFilters>(
+    () => ({ symbol: deferredSymbol, side: filters.side }),
+    [deferredSymbol, filters.side],
+  );
+  const isFiltered = isFilterActive(appliedFilters);
+  const visibleRows = useMemo(() => {
+    const filtered = filterRows(rows, appliedFilters);
+    // Gap rows alone would hide that nothing matches.
+    return isFiltered && !filtered.some((row) => !isGapRow(row)) ? [] : filtered;
+  }, [rows, appliedFilters, isFiltered]);
+  const visiblePendingCount = useMemo(
+    () => filterRows(pendingFills, appliedFilters).length,
+    [pendingFills, appliedFilters],
+  );
 
   useEffect(() => {
     return openWallet(wallet.address);
-  }, [openWallet, wallet.address, attempt]);
+  }, [openWallet, wallet.address]);
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const isNearTop = event.nativeEvent.contentOffset.y < FOLLOW_LATEST_OFFSET_PX;
+      if (isNearTop !== isNearTopRef.current) {
+        isNearTopRef.current = isNearTop;
+        setFollowingLatest(isNearTop);
+      }
+    },
+    [setFollowingLatest],
+  );
+
+  const handleShowPending = useCallback(() => {
+    showPending();
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  }, [showPending]);
+
+  const handleLoadOlder = useCallback(() => loadOlder(wallet.address), [loadOlder, wallet.address]);
+  // A filtered short list reports "end reached" again after every change, which would keep
+  // loading by itself; with a filter on, only the footer button loads older trades.
+  const handleEndReached = useCallback(() => {
+    if (olderStatus === 'idle' && !isFiltered) {
+      loadOlder(wallet.address);
+    }
+  }, [olderStatus, isFiltered, loadOlder, wallet.address]);
+  const handleRetry = useCallback(() => retrySync(wallet.address), [retrySync, wallet.address]);
+  const handleFiltersChange = useCallback(
+    (next: WalletFilters) => setWalletFilters(wallet.address, next),
+    [setWalletFilters, wallet.address],
+  );
+
+  const renderRow = useCallback(
+    ({ item }: { item: FeedRow | undefined }) => {
+      if (item === undefined) {
+        return null;
+      }
+      return isGapRow(item) ? (
+        <GapNotice gap={item} onLoad={handleRetry} />
+      ) : (
+        <FillRow fill={item} />
+      );
+    },
+    [handleRetry],
+  );
 
   // The header lives inside the list so iOS's automatic content inset keeps it below the
   // translucent navigation bar; Android and web already lay content out below their headers.
   const header = (
-    <View style={styles.header}>
-      <Text style={styles.address} selectable>
-        {wallet.address}
-      </Text>
-      <Text style={styles.status}>
-        {liveStatusText(connection, isSubscribed)}
-        {syncStatus === 'loading' ? ' · Loading history…' : ''}
-        {syncStatus === 'failed' ? ' · Could not load history' : ''}
-      </Text>
+    <View>
+      <View style={styles.header}>
+        <Text style={styles.address} selectable>
+          {wallet.address}
+        </Text>
+        <WalletStatus address={wallet.address} onRetry={handleRetry} />
+      </View>
+      <FilterBar filters={filters} onChange={handleFiltersChange} />
     </View>
   );
 
@@ -51,48 +141,88 @@ function WalletActivity({ wallet }: { wallet: WalletConfig }) {
     <View style={styles.container}>
       <Stack.Screen options={{ title: wallet.label }} />
       <FlashList
-        data={fills}
-        renderItem={renderFill}
-        keyExtractor={extractFillKey}
+        ref={listRef}
+        data={visibleRows}
+        renderItem={renderRow}
+        keyExtractor={extractRowKey}
+        getItemType={rowType}
         ListHeaderComponent={header}
         ListEmptyComponent={
           <EmptyActivity
+            hasHiddenRows={rows.length > 0}
             syncStatus={syncStatus}
-            onRetry={() => setAttempt((current) => current + 1)}
+            onRetry={handleRetry}
           />
         }
+        ListFooterComponent={
+          rows.length > 0 ? (
+            <OlderFooter olderStatus={olderStatus} onLoadOlder={handleLoadOlder} />
+          ) : null
+        }
+        onEndReached={handleEndReached}
+        onEndReachedThreshold={0.5}
+        onScroll={handleScroll}
+        scrollEventThrottle={SCROLL_EVENT_THROTTLE_MS}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentInsetAdjustmentBehavior="automatic"
-        // Prepended live fills must show at the top; Phase 2 adds an explicit pending buffer instead.
+        // New trades are held in a pending buffer while the user is scrolled away, so the list
+        // never needs to preserve the scroll position itself.
         maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{ paddingBottom: insets.bottom }}
       />
+      {visiblePendingCount > 0 ? (
+        <View
+          style={[styles.pillContainer, { bottom: insets.bottom + PILL_MARGIN_PX }]}
+          pointerEvents="box-none"
+        >
+          <Pressable accessibilityRole="button" onPress={handleShowPending} style={styles.pill}>
+            <Text style={styles.pillLabel}>
+              {visiblePendingCount} new {visiblePendingCount === 1 ? 'trade' : 'trades'} ↑
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
 
 function EmptyActivity({
+  hasHiddenRows,
   syncStatus,
   onRetry,
 }: {
-  syncStatus: 'idle' | 'loading' | 'synced' | 'failed';
+  hasHiddenRows: boolean;
+  syncStatus: SyncStatus;
   onRetry: () => void;
 }) {
-  if (syncStatus === 'synced') {
-    return (
-      <Notice title="No fills" lines={['Hyperliquid returned no perp fills for this wallet.']} />
-    );
+  if (hasHiddenRows) {
+    return <Notice title="No trades match the filters" />;
   }
-  if (syncStatus === 'failed') {
-    return (
-      <Notice
-        title="Could not load trades"
-        lines={['Hyperliquid did not return a valid history.']}
-        actionLabel="Retry"
-        onAction={onRetry}
-      />
-    );
+  switch (syncStatus) {
+    case 'failed':
+      return (
+        <Notice
+          title="Could not load trades"
+          lines={['Hyperliquid did not return a valid history.']}
+          actionLabel="Retry"
+          onAction={onRetry}
+        />
+      );
+    case 'idle':
+    case 'loading':
+    case 'recovering':
+      return <Notice title="Loading trades…" />;
+    case 'synced':
+    case 'partial':
+    case 'stale':
+      return (
+        <Notice
+          title="No trades"
+          lines={['Hyperliquid returned no perp trades for this wallet.']}
+        />
+      );
   }
-  return <Notice title="Loading trades…" />;
 }
 
 export default function WalletScreen() {
@@ -123,5 +253,12 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   address: { fontSize: 13, color: colors.text },
-  status: { fontSize: 13, color: colors.mutedText },
+  pillContainer: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  pill: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: colors.accent,
+  },
+  pillLabel: { fontSize: 14, fontWeight: '600', color: colors.background },
 });

@@ -1,9 +1,25 @@
 import { createContext, useContext } from 'react';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import type { WalletConfig } from '../config/wallets';
-import { createFeedStore, type FeedState, type FeedStore } from './feed';
-import type { ParsedFills } from './fills';
-import { fetchUserFills } from './history';
+import {
+  createFeedStore,
+  DEFAULT_FILTERS,
+  newestFillsCoverage,
+  type FeedState,
+  type FeedStore,
+  type IngestCoverage,
+  type SyncStatus,
+  type TimeRange,
+  type WalletFilters,
+} from './feed';
+import { FILLS_PAGE_LIMIT, SNAPSHOT_FILL_LIMIT, type ParsedFills } from './fills';
+import {
+  createRequestQueue,
+  fetchRangeForward,
+  fetchUserFills,
+  type RangeFetchResult,
+  type RequestPriority,
+} from './history';
 import { createFeedSocket, type ConnectionStatus, type FeedSocket } from './socket';
 
 interface ConnectionState {
@@ -11,12 +27,58 @@ interface ConnectionState {
   lastError: string | null;
 }
 
+interface FiltersState {
+  byAddress: Readonly<Record<string, WalletFilters>>;
+}
+
+interface ClockState {
+  now: number;
+}
+
 export interface Session {
   feedStores: ReadonlyMap<string, FeedStore>;
   connectionStore: StoreApi<ConnectionState>;
+  filtersStore: StoreApi<FiltersState>;
+  // One shared tick so relative times ("3 h ago") update without a timer per row.
+  clockStore: StoreApi<ClockState>;
   start: () => void;
   dispose: () => void;
   openWallet: (address: string) => () => void;
+  loadOlder: (address: string) => void;
+  retrySync: (address: string) => void;
+  setWalletFilters: (address: string, filters: WalletFilters) => void;
+}
+
+// The wallet whose screen is open. Every continuation of its async work checks that it is still
+// the current selection before touching a store.
+interface Selection {
+  address: string;
+  feedStore: FeedStore;
+  controller: AbortController;
+  retryTimer: ReturnType<typeof setTimeout> | null;
+  retryAttempts: number;
+  isSyncing: boolean;
+  needsResync: boolean;
+}
+
+const SELECTED_FILL_LIMIT = 10_000;
+const CLOSED_WALLET_FILL_LIMIT = 200;
+const LIVE_TRIM_MARGIN = 500;
+const RECOVERY_MAX_PAGES = 10;
+const LOAD_OLDER_MAX_PAGES = 5;
+const MAX_AUTO_RETRIES = 3;
+const RETRY_BASE_MS = 2_000;
+const MIN_OLDER_WINDOW_MS = 60_000;
+const MAX_OLDER_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const FIRST_OLDER_WINDOW_MS = 60 * 60 * 1000;
+const CLOCK_INTERVAL_MS = 15_000;
+
+function coverageOf(range: TimeRange | null): IngestCoverage {
+  return range === null ? {} : { range };
+}
+
+function isSettledStatus(status: SyncStatus): boolean {
+  return status === 'synced' || status === 'partial' || status === 'stale';
 }
 
 export function createSession(wallets: readonly WalletConfig[]): Session {
@@ -28,12 +90,17 @@ export function createSession(wallets: readonly WalletConfig[]): Session {
     status: 'connecting',
     lastError: null,
   }));
-  const lazyHistoryQueue: string[] = [];
+  const filtersStore = createStore<FiltersState>(() => ({ byAddress: {} }));
+  const clockStore = createStore<ClockState>(() => ({ now: Date.now() }));
+  const requestQueue = createRequestQueue();
   const lazyHistoryRequested = new Set<string>();
   const inFlightFetches = new Map<string, Promise<ParsedFills | null>>();
+  const loadedHistory = new Set<string>();
+  const olderWindowMsByAddress = new Map<string, number>();
+  let selection: Selection | null = null;
   let sessionController = new AbortController();
   let socket: FeedSocket | null = null;
-  let isDrainingLazyQueue = false;
+  let clockTimer: ReturnType<typeof setInterval> | null = null;
 
   // Screens open wallets in effects that run before the session starts (and again after a
   // StrictMode dispose), so a fresh controller is made on demand once the old one was aborted.
@@ -44,13 +111,38 @@ export function createSession(wallets: readonly WalletConfig[]): Session {
     return sessionController.signal;
   }
 
+  function isCurrent(candidate: Selection): boolean {
+    return selection === candidate && !candidate.controller.signal.aborted;
+  }
+
+  // What a wallet reads when nothing is in progress. Only a possible-loss marker is `partial`; a
+  // hole that can still be fetched, or a dropped subscription, is `stale` until it is recovered.
+  function restingStatus(address: string): SyncStatus {
+    const feed = feedStores.get(address)?.getState();
+    if (feed === undefined || !loadedHistory.has(address)) {
+      return 'idle';
+    }
+    if (!feed.isSubscribed) {
+      return 'stale';
+    }
+    if (feed.possibleLossTimes.length > 0) {
+      return 'partial';
+    }
+    return feed.gaps.length > 0 ? 'stale' : 'synced';
+  }
+
   // One request per wallet at a time: a lazy load and an opened wallet share the same response.
-  function fetchHistory(address: string): Promise<ParsedFills | null> {
+  function fetchLatest(address: string, priority: RequestPriority): Promise<ParsedFills | null> {
     const inFlight = inFlightFetches.get(address);
     if (inFlight !== undefined) {
       return inFlight;
     }
-    const request: Promise<ParsedFills | null> = fetchUserFills(address, currentSignal())
+    const request: Promise<ParsedFills | null> = fetchUserFills(
+      requestQueue,
+      address,
+      currentSignal(),
+      priority,
+    )
       .catch(() => null)
       .finally(() => {
         if (inFlightFetches.get(address) === request) {
@@ -61,48 +153,263 @@ export function createSession(wallets: readonly WalletConfig[]): Session {
     return request;
   }
 
-  // A response is only ingested while `isCurrent()` holds, so a late one cannot touch the screen.
-  async function loadHistory(address: string, isCurrent: () => boolean): Promise<void> {
+  function applyLatestPage(feedStore: FeedStore, page: ParsedFills): void {
+    const range = newestFillsCoverage(page, FILLS_PAGE_LIMIT);
+    feedStore.getState().ingest(page.fills, coverageOf(range));
+  }
+
+  // An empty answer for a range that must hold a known fill contradicts what the feed already
+  // has, so the range is not claimed as covered and the doubt is shown as a possible loss.
+  function applyRange(
+    feedStore: FeedStore,
+    result: RangeFetchResult,
+    mustHoldFill?: TimeRange,
+  ): void {
+    const feed = feedStore.getState();
+    const isContradiction =
+      mustHoldFill !== undefined &&
+      result.rawCount === 0 &&
+      result.failure === null &&
+      feed.fills.some((fill) => fill.time >= mustHoldFill.start && fill.time <= mustHoldFill.end);
+    if (isContradiction) {
+      feed.ingest([], { possibleLossTimes: [mustHoldFill.start] });
+      return;
+    }
+    feed.ingest(result.fills, {
+      ...coverageOf(result.coveredRange),
+      possibleLossTimes: result.possibleLossTimes,
+    });
+  }
+
+  function clearRetryTimer(target: Selection): void {
+    if (target.retryTimer !== null) {
+      clearTimeout(target.retryTimer);
+      target.retryTimer = null;
+    }
+  }
+
+  // Upstream failures retry on their own a few times, then wait for the user's manual retry.
+  function failSync(target: Selection): void {
+    clearRetryTimer(target);
+    target.needsResync = false;
+    target.feedStore.getState().setSyncStatus('failed');
+    if (target.retryAttempts >= MAX_AUTO_RETRIES) {
+      return;
+    }
+    const delay = RETRY_BASE_MS * 2 ** target.retryAttempts;
+    target.retryAttempts += 1;
+    target.retryTimer = setTimeout(() => {
+      target.retryTimer = null;
+      void runSync(target);
+    }, delay);
+  }
+
+  // Loads the newest fills if needed, then fills the holes newest-first within one page budget.
+  // Status is `synced` only when no hole is left.
+  async function syncPass(target: Selection): Promise<void> {
+    if (!isCurrent(target)) {
+      return;
+    }
+    const { address, feedStore } = target;
+    if (!loadedHistory.has(address)) {
+      feedStore.getState().setSyncStatus('loading');
+      const page = await fetchLatest(address, 'user');
+      if (!isCurrent(target)) {
+        return;
+      }
+      if (page === null) {
+        failSync(target);
+        return;
+      }
+      applyLatestPage(feedStore, page);
+      loadedHistory.add(address);
+    }
+    let pagesLeft = RECOVERY_MAX_PAGES;
+    for (const gap of feedStore.getState().gaps) {
+      if (pagesLeft <= 0) {
+        break;
+      }
+      feedStore.getState().setSyncStatus('recovering');
+      const result = await fetchRangeForward(
+        requestQueue,
+        address,
+        gap.start,
+        gap.end,
+        target.controller.signal,
+        pagesLeft,
+        'user',
+      );
+      if (!isCurrent(target)) {
+        return;
+      }
+      applyRange(feedStore, result, gap);
+      if (result.failure !== null) {
+        failSync(target);
+        return;
+      }
+      pagesLeft -= result.pageCount;
+    }
+    target.retryAttempts = 0;
+    feedStore.getState().setSyncStatus(restingStatus(address));
+  }
+
+  // Passes never overlap; a request that arrives mid-pass (for example a new snapshot) runs once more.
+  async function runSync(target: Selection): Promise<void> {
+    clearRetryTimer(target);
+    if (target.isSyncing) {
+      target.needsResync = true;
+      return;
+    }
+    target.isSyncing = true;
+    try {
+      do {
+        target.needsResync = false;
+        await syncPass(target);
+      } while (target.needsResync && isCurrent(target));
+    } catch {
+      if (isCurrent(target)) {
+        failSync(target);
+      }
+    } finally {
+      target.isSyncing = false;
+    }
+  }
+
+  // Closing a wallet drops its work and its older rows so only the open wallet holds a long list.
+  function closeSelection(target: Selection): void {
+    if (selection !== target) {
+      return;
+    }
+    selection = null;
+    target.controller.abort();
+    clearRetryTimer(target);
+    olderWindowMsByAddress.delete(target.address);
+    const feed = target.feedStore.getState();
+    feed.setFollowingLatest(true);
+    feed.trimToLatest(CLOSED_WALLET_FILL_LIMIT);
+    feed.setOlderStatus('idle');
+    feed.setSyncStatus(restingStatus(target.address));
+  }
+
+  function initialOlderWindowMs(feed: FeedState): number {
+    const newest = feed.fills[0];
+    const oldest = feed.fills[feed.fills.length - 1];
+    if (newest === undefined || oldest === undefined || newest.time <= oldest.time) {
+      return FIRST_OLDER_WINDOW_MS;
+    }
+    // A busy wallet fills a page in minutes; asking for an hour would span many pages at once.
+    const loadedSpan = newest.time - oldest.time;
+    return Math.min(
+      FIRST_OLDER_WINDOW_MS,
+      Math.max(MIN_OLDER_WINDOW_MS, Math.floor(loadedSpan * 0.75)),
+    );
+  }
+
+  function nextOlderWindowMs(windowMs: number, result: RangeFetchResult): number {
+    // An empty window says nothing about how far back the next fill is, so the next request
+    // asks for everything older at once; a non-full page means the window was too small.
+    if (result.rawCount === 0) {
+      return Number.POSITIVE_INFINITY;
+    }
+    return result.pageCount === 1 ? Math.min(MAX_OLDER_WINDOW_MS, windowMs * 2) : windowMs;
+  }
+
+  async function loadOlderPage(target: Selection): Promise<void> {
+    const { address, feedStore } = target;
+    const feed = feedStore.getState();
+    const newestWindow = feed.windows[feed.windows.length - 1];
+    // Loading older and syncing share one lock so they never fetch the same hole twice.
+    if (
+      feed.olderStatus === 'loading' ||
+      feed.olderStatus === 'exhausted' ||
+      feed.olderStatus === 'limit' ||
+      target.isSyncing ||
+      !loadedHistory.has(address) ||
+      newestWindow === undefined
+    ) {
+      return;
+    }
+    if (feed.fills.length >= SELECTED_FILL_LIMIT) {
+      feed.setOlderStatus('limit');
+      return;
+    }
+    // A hole left by an earlier partial load is finished before anything older is requested.
+    const gap = feed.gaps[0];
+    if (gap === undefined && newestWindow.start <= 0) {
+      feed.setOlderStatus('exhausted');
+      return;
+    }
+    const windowMs = olderWindowMsByAddress.get(address) ?? initialOlderWindowMs(feed);
+    const range = gap ?? {
+      start: Math.max(0, newestWindow.start - windowMs),
+      end: newestWindow.start,
+    };
+
+    target.isSyncing = true;
+    feed.setOlderStatus('loading');
+    try {
+      const result = await fetchRangeForward(
+        requestQueue,
+        address,
+        range.start,
+        range.end,
+        target.controller.signal,
+        // The unbounded [0, C] request is a probe for the start of history; a full page there
+        // is finished later through the gap path.
+        Number.isFinite(windowMs) || gap !== undefined ? LOAD_OLDER_MAX_PAGES : 1,
+        'user',
+      );
+      if (!isCurrent(target)) {
+        return;
+      }
+      applyRange(feedStore, result, gap);
+      if (gap === undefined && result.isComplete) {
+        olderWindowMsByAddress.set(address, nextOlderWindowMs(windowMs, result));
+      }
+      const after = feedStore.getState();
+      if (result.failure !== null) {
+        after.setOlderStatus('failed');
+        return;
+      }
+      if (after.fills.length > SELECTED_FILL_LIMIT) {
+        after.trimToLatest(SELECTED_FILL_LIMIT);
+        after.setOlderStatus('limit');
+        return;
+      }
+      const reachedStart = after.windows[after.windows.length - 1]?.start === 0;
+      after.setOlderStatus(reachedStart ? 'exhausted' : 'idle');
+    } catch {
+      // Only an abort throws here, which means the wallet was closed and nothing is left to update.
+    } finally {
+      target.isSyncing = false;
+      if (target.needsResync && isCurrent(target)) {
+        void runSync(target);
+      }
+    }
+  }
+
+  // Needed when a snapshot holds no perp fills; the request queue serializes and deprioritizes it.
+  async function loadLatestInBackground(address: string): Promise<void> {
     const feedStore = feedStores.get(address);
-    if (feedStore === undefined) {
+    if (feedStore === undefined || loadedHistory.has(address) || selection?.address === address) {
       return;
     }
     const signal = currentSignal();
     feedStore.getState().setSyncStatus('loading');
-    const parsed = await fetchHistory(address);
-    if (signal.aborted || !isCurrent()) {
+    const page = await fetchLatest(address, 'background');
+    // An opened wallet runs the same sync and owns the status from then on.
+    if (signal.aborted || loadedHistory.has(address) || selection?.address === address) {
       return;
     }
-    if (parsed === null) {
+    if (page === null) {
       feedStore.getState().setSyncStatus('failed');
+      lazyHistoryRequested.delete(address);
       return;
     }
-    feedStore.getState().ingest(parsed.fills, 'history');
-    feedStore.getState().setSyncStatus('synced');
-  }
-
-  // Requests run one at a time: full pages are heavy and five parallel ones trip the rate limit.
-  async function drainLazyHistoryQueue(): Promise<void> {
-    if (isDrainingLazyQueue) {
-      return;
-    }
-    isDrainingLazyQueue = true;
-    const signal = currentSignal();
-    while (!signal.aborted) {
-      const address = lazyHistoryQueue.shift();
-      if (address === undefined) {
-        break;
-      }
-      const feedStore = feedStores.get(address);
-      if (feedStore === undefined || feedStore.getState().syncStatus === 'synced') {
-        continue;
-      }
-      await loadHistory(address, () => true);
-      if (feedStore.getState().syncStatus === 'failed') {
-        lazyHistoryRequested.delete(address);
-      }
-    }
-    isDrainingLazyQueue = false;
+    applyLatestPage(feedStore, page);
+    loadedHistory.add(address);
+    feedStore.getState().trimToLatest(CLOSED_WALLET_FILL_LIMIT);
+    feedStore.getState().setSyncStatus(restingStatus(address));
   }
 
   // A snapshot only holds the last 30 fills, so a wallet whose recent fills are all spot or
@@ -112,35 +419,77 @@ export function createSession(wallets: readonly WalletConfig[]): Session {
       return;
     }
     lazyHistoryRequested.add(address);
-    lazyHistoryQueue.push(address);
-    void drainLazyHistoryQueue();
+    void loadLatestInBackground(address);
+  }
+
+  function afterSnapshot(user: string, feedStore: FeedStore): void {
+    if (feedStore.getState().fills.length === 0) {
+      requestLazyHistory(user);
+    }
+    if (selection?.address === user) {
+      void runSync(selection);
+      return;
+    }
+    if (isSettledStatus(feedStore.getState().syncStatus)) {
+      feedStore.getState().setSyncStatus(restingStatus(user));
+    }
+  }
+
+  function handleSubscriptionChange(user: string, isSubscribed: boolean): void {
+    const feed = feedStores.get(user)?.getState();
+    if (feed === undefined) {
+      return;
+    }
+    if (!isSubscribed && feed.isSubscribed) {
+      feed.freezeLiveCoverage();
+    }
+    feed.setSubscribed(isSubscribed);
+    // Fills may be missed while unsubscribed; the next snapshot decides whether anything is.
+    if (!isSubscribed && isSettledStatus(feed.syncStatus)) {
+      feed.setSyncStatus('stale');
+    }
   }
 
   return {
     feedStores,
     connectionStore,
+    filtersStore,
+    clockStore,
 
     start: () => {
       if (socket !== null) {
         return;
       }
       connectionStore.setState({ status: 'connecting', lastError: null });
+      clockTimer = setInterval(() => clockStore.setState({ now: Date.now() }), CLOCK_INTERVAL_MS);
       socket = createFeedSocket({
         // Errors arrive after the socket opens, so going live is the point where an old one is stale.
         onStatusChange: (status) =>
           connectionStore.setState(status === 'live' ? { status, lastError: null } : { status }),
         onError: (message) => connectionStore.setState({ lastError: message }),
-        onSubscriptionChange: (user, isSubscribed) => {
-          feedStores.get(user)?.getState().setSubscribed(isSubscribed);
-        },
+        onSubscriptionChange: handleSubscriptionChange,
         onFills: (user, parsed, origin) => {
           const feedStore = feedStores.get(user);
           if (feedStore === undefined) {
             return;
           }
-          feedStore.getState().ingest(parsed.fills, origin);
-          if (origin === 'snapshot' && feedStore.getState().fills.length === 0) {
-            requestLazyHistory(user);
+          if (origin === 'snapshot') {
+            const range = newestFillsCoverage(parsed, SNAPSHOT_FILL_LIMIT);
+            feedStore.getState().ingest(parsed.fills, coverageOf(range));
+            afterSnapshot(user, feedStore);
+            return;
+          }
+          feedStore.getState().ingest(parsed.fills);
+          // After a drop the window stays frozen even if a batch was still queued.
+          if (parsed.rawNewestTime !== null && feedStore.getState().isSubscribed) {
+            feedStore.getState().extendLiveCoverage(parsed.rawNewestTime);
+          }
+          // The margins avoid trimming on every batch.
+          const keptFillLimit =
+            selection?.address === user ? SELECTED_FILL_LIMIT : CLOSED_WALLET_FILL_LIMIT;
+          const margin = selection?.address === user ? LIVE_TRIM_MARGIN : CLOSED_WALLET_FILL_LIMIT;
+          if (feedStore.getState().fills.length > keptFillLimit + margin) {
+            feedStore.getState().trimToLatest(keptFillLimit);
           }
         },
       });
@@ -151,9 +500,18 @@ export function createSession(wallets: readonly WalletConfig[]): Session {
 
     dispose: () => {
       sessionController.abort();
-      lazyHistoryQueue.length = 0;
+      if (selection !== null) {
+        closeSelection(selection);
+      }
+      if (clockTimer !== null) {
+        clearInterval(clockTimer);
+        clockTimer = null;
+      }
       lazyHistoryRequested.clear();
       inFlightFetches.clear();
+      loadedHistory.clear();
+      olderWindowMsByAddress.clear();
+      filtersStore.setState({ byAddress: {} });
       socket?.dispose();
       socket = null;
       for (const feedStore of feedStores.values()) {
@@ -166,20 +524,38 @@ export function createSession(wallets: readonly WalletConfig[]): Session {
       if (feedStore === undefined) {
         return () => {};
       }
-      const statusBeforeOpen = feedStore.getState().syncStatus;
-      let isOpen = true;
-      void loadHistory(address, () => isOpen);
-      return () => {
-        if (!isOpen) {
-          return;
-        }
-        isOpen = false;
-        // Only undo our own "loading"; a lazy load may have finished the wallet meanwhile.
-        if (feedStore.getState().syncStatus === 'loading') {
-          feedStore.getState().setSyncStatus(statusBeforeOpen);
-        }
+      if (selection !== null) {
+        closeSelection(selection);
+      }
+      const opened: Selection = {
+        address,
+        feedStore,
+        controller: new AbortController(),
+        retryTimer: null,
+        retryAttempts: 0,
+        isSyncing: false,
+        needsResync: false,
       };
+      selection = opened;
+      void runSync(opened);
+      return () => closeSelection(opened);
     },
+
+    loadOlder: (address) => {
+      if (selection?.address === address) {
+        void loadOlderPage(selection);
+      }
+    },
+
+    retrySync: (address) => {
+      if (selection?.address === address) {
+        selection.retryAttempts = 0;
+        void runSync(selection);
+      }
+    },
+
+    setWalletFilters: (address, filters) =>
+      filtersStore.setState((state) => ({ byAddress: { ...state.byAddress, [address]: filters } })),
   };
 }
 
@@ -213,4 +589,14 @@ export function useWalletFeed<Selected>(
     throw new Error(`No feed for wallet ${address}`);
   }
   return useStore(feedStore, selector);
+}
+
+export function useWalletFilters(address: string): WalletFilters {
+  const { filtersStore } = useSession();
+  return useStore(filtersStore, (state) => state.byAddress[address] ?? DEFAULT_FILTERS);
+}
+
+export function useNow(): number {
+  const { clockStore } = useSession();
+  return useStore(clockStore, (state) => state.now);
 }

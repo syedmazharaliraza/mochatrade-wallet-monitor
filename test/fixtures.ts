@@ -5,6 +5,8 @@ import trader2 from './fixtures/userFills-trader2-first200.json';
 import trader3 from './fixtures/userFills-trader3-first200.json';
 import trader4 from './fixtures/userFills-trader4-first200.json';
 import trader5 from './fixtures/userFills-trader5-first200.json';
+import secondPageByTime from './fixtures/userFillsByTime-trader1-second-page.json';
+import wideRangeByTime from './fixtures/userFillsByTime-trader1-wide-range.json';
 import liveFrame from './fixtures/ws-userFills-live-frame.json';
 import snapshotFrame from './fixtures/ws-userFills-snapshot-frame.json';
 import { parseFills, type Fill } from '../src/core/fills';
@@ -35,4 +37,54 @@ export function firstRawFill(name: string): Record<string, unknown> {
     throw new Error(`fixture ${name} is empty`);
   }
   return { ...first };
+}
+
+export interface RawFill extends Record<string, unknown> {
+  coin: string;
+  time: number;
+  tid: number;
+  oid: number;
+}
+
+function isRawFill(value: unknown): value is RawFill {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'coin' in value &&
+    'time' in value &&
+    typeof value.time === 'number' &&
+    'tid' in value &&
+    typeof value.tid === 'number' &&
+    'oid' in value &&
+    typeof value.oid === 'number'
+  );
+}
+
+// Three real, disjoint stretches of trader 1's activity (4200 distinct fills over about an hour
+// with two quiet stretches), oldest first, as the byTime endpoint would hold them.
+export function trader1ChronologicalFills(): RawFill[] {
+  const byKey = new Map<string, RawFill>();
+  const sources = [trader1Full, secondPageByTime, wideRangeByTime];
+  for (const source of sources) {
+    for (const fill of source) {
+      if (isRawFill(fill)) {
+        byKey.set(`${fill.coin}|${fill.tid}|${fill.oid}`, fill);
+      }
+    }
+  }
+  return [...byKey.values()].sort((a, b) => a.time - b.time || a.tid - b.tid);
+}
+
+// Real fills moved in time (with fresh trade ids) to build histories that are longer, or start
+// closer to the epoch, than anything the live API let us capture.
+export function shiftedCopy(
+  fills: readonly RawFill[],
+  timeShiftMs: number,
+  copyIndex: number,
+): RawFill[] {
+  return fills.map((fill) => ({
+    ...fill,
+    time: fill.time + timeShiftMs,
+    tid: fill.tid + copyIndex * 1_000_000_000_000_000,
+  }));
 }

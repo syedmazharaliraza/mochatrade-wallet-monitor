@@ -15,7 +15,11 @@ function deferredFetch(): PendingRequest[] {
   const requests: PendingRequest[] = [];
   globalThis.fetch = jest.fn((_url: string, init: RequestInit) => {
     const user = (JSON.parse(String(init.body)) as { user: string }).user;
-    return new Promise<Response>((resolve) => {
+    return new Promise<Response>((resolve, reject) => {
+      // A real fetch rejects once its signal aborts.
+      init.signal?.addEventListener('abort', () =>
+        reject(new DOMException('aborted', 'AbortError')),
+      );
       requests.push({
         user,
         signal: init.signal,
@@ -29,6 +33,15 @@ function deferredFetch(): PendingRequest[] {
 
 function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function goLive(address: string): void {
+  const socket = FakeWebSocket.latest();
+  socket.open();
+  socket.receive({
+    channel: 'subscriptionResponse',
+    data: { method: 'subscribe', subscription: { type: 'userFills', user: address } },
+  });
 }
 
 function stateOf(session: ReturnType<typeof createSession>, address: string) {
@@ -75,6 +88,8 @@ describe('session', () => {
   it('ingests the history response of the wallet that is still selected', async () => {
     const pending = deferredFetch();
     const session = createSession([walletA]);
+    session.start();
+    goLive(walletA.address);
     session.openWallet(walletA.address);
     pending[0]?.respond(rawUserFillsFixtures.trader1Full);
     await settle();
@@ -101,10 +116,18 @@ describe('session', () => {
     session.start();
     const socket = FakeWebSocket.latest();
     socket.open();
-    // A snapshot of only spot/HIP-3 fills leaves the feed empty and triggers the lazy load.
+    socket.receive({
+      channel: 'subscriptionResponse',
+      data: { method: 'subscribe', subscription: { type: 'userFills', user: walletA.address } },
+    });
+    // A snapshot of only spot fills (real fills with the coin changed) leaves the feed empty.
+    const spotOnly = (rawUserFillsFixtures.trader1Full ?? [])
+      .slice(0, 30)
+      .reverse()
+      .map((fill) => ({ ...(fill as object), coin: '@107' }));
     socket.receive({
       channel: 'userFills',
-      data: { isSnapshot: true, user: walletA.address, fills: [] },
+      data: { isSnapshot: true, user: walletA.address, fills: spotOnly },
     });
     session.openWallet(walletA.address);
     await settle();
@@ -123,6 +146,7 @@ describe('session', () => {
     session.openWallet(walletA.address);
     session.dispose();
     session.start();
+    goLive(walletA.address);
     session.openWallet(walletA.address);
     // Answer every request that was made, as a real server would.
     for (const request of pending) {

@@ -22,6 +22,10 @@ export interface ParsedFills {
   rawNewestTime: number | null;
 }
 
+// Page sizes of the API: a response that reaches its limit may be cut off.
+export const FILLS_PAGE_LIMIT = 2000;
+export const SNAPSHOT_FILL_LIMIT = 30;
+
 const MAX_COIN_LENGTH = 32;
 const COIN_PATTERN = /^[A-Za-z0-9:@/._-]+$/;
 const DECIMAL_PATTERN = /^\d+(\.\d+)?$/;

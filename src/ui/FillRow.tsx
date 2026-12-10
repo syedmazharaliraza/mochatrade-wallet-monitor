@@ -4,6 +4,8 @@ import type { Fill } from '../core/fills';
 import { colors } from './colors';
 
 const FILL_ROW_HEIGHT = 64;
+// Rows have a fixed height, so large system fonts are only allowed to grow a little.
+const MAX_FONT_SCALE = 1.2;
 
 interface FillRowProps {
   fill: Fill;
@@ -14,21 +16,24 @@ export const FillRow = memo(function FillRow({ fill }: FillRowProps) {
   return (
     <View style={styles.row}>
       <View style={styles.line}>
-        <Text style={styles.coin} numberOfLines={1}>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={styles.coin} numberOfLines={1}>
           {fill.coin}
         </Text>
-        <Text style={[styles.side, { color: isBuy ? colors.buy : colors.sell }]}>
+        <Text
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={[styles.side, { color: isBuy ? colors.buy : colors.sell }]}
+        >
           {isBuy ? 'Buy' : 'Sell'}
         </Text>
-        <Text style={styles.notional} numberOfLines={1}>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={styles.notional} numberOfLines={1}>
           {fill.notionalText}
         </Text>
       </View>
       <View style={styles.line}>
-        <Text style={styles.detail} numberOfLines={1}>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={styles.detail} numberOfLines={1}>
           {fill.sz} @ {fill.px}
         </Text>
-        <Text style={styles.detail} numberOfLines={1}>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={styles.detail} numberOfLines={1}>
           {fill.timeText}
         </Text>
       </View>

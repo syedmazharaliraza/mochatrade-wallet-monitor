@@ -65,6 +65,13 @@ export function createFeedSocket(callbacks: SocketCallbacks): FeedSocket {
     send({ method: 'subscribe', subscription: { type: 'userFills', user } });
   }
 
+  function flushPendingLiveFills(): void {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+    }
+    flushLiveFills();
+  }
+
   function flushLiveFills(): void {
     flushTimer = null;
     const batches = Array.from(pendingLiveFills);
@@ -174,6 +181,7 @@ export function createFeedSocket(callbacks: SocketCallbacks): FeedSocket {
     ws.onclose = null;
     ws.close();
     stopTimers();
+    flushPendingLiveFills();
     subscribedUsers.forEach((user) => callbacks.onSubscriptionChange(user, false));
     scheduleReconnect();
   }
