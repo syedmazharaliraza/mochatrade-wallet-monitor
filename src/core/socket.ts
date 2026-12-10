@@ -1,4 +1,3 @@
-import type { FillOrigin } from './feed';
 import { isRecord, parseFills, type ParsedFills } from './fills';
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'paused';
@@ -6,11 +5,7 @@ export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline
 export interface SocketCallbacks {
   onStatusChange: (status: ConnectionStatus) => void;
   onSubscriptionChange: (user: string, isSubscribed: boolean) => void;
-  onFills: (
-    user: string,
-    parsed: ParsedFills,
-    origin: Extract<FillOrigin, 'snapshot' | 'live'>,
-  ) => void;
+  onFills: (user: string, parsed: ParsedFills, origin: 'snapshot' | 'live') => void;
   onError: (message: string) => void;
 }
 

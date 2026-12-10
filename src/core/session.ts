@@ -68,7 +68,7 @@ interface AlertRuleInput {
 
 type AuthStatus = 'restoring' | 'signedOut' | 'signedIn';
 
-export interface AuthState {
+interface AuthState {
   status: AuthStatus;
   profile: Profile | null;
 }
@@ -119,9 +119,22 @@ const MAX_AUTO_RETRIES = 3;
 const RETRY_BASE_MS = 2_000;
 const MIN_OLDER_WINDOW_MS = 60_000;
 const MAX_OLDER_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const EMPTY_WINDOW_GROWTH_FACTOR = 8;
 const FIRST_OLDER_WINDOW_MS = 60 * 60 * 1000;
 const CLOCK_INTERVAL_MS = 15_000;
 const BANNER_DURATION_MS = 5_000;
+
+// A snapshot that proves no range (all 30 fills in one millisecond) still starts a head: it holds
+// the newest fills at ack time, so nothing exists after its newest millisecond. That millisecond
+// itself stays uncovered, so a gap forms against the frozen window and recovery refetches it.
+function snapshotHeadCoverage(parsed: ParsedFills): TimeRange | null {
+  const range = newestFillsCoverage(parsed, SNAPSHOT_FILL_LIMIT);
+  if (range !== null || parsed.rawNewestTime === null) {
+    return range;
+  }
+  const headStart = parsed.rawNewestTime + 1;
+  return { start: headStart, end: headStart };
+}
 
 function coverageOf(range: TimeRange | null): IngestCoverage {
   return range === null ? {} : { range };
@@ -153,6 +166,9 @@ export function createSession(
   const lazyHistoryRequested = new Set<string>();
   const inFlightFetches = new Map<string, Promise<ParsedFills | null>>();
   const loadedHistory = new Set<string>();
+  // Wallets whose newest window was created by the current subscription's snapshot; only that
+  // window may grow with live frames, never an older one left behind by a dropped subscription.
+  const liveHeadAddresses = new Set<string>();
   const olderWindowMsByAddress = new Map<string, number>();
   let selection: Selection | null = null;
   let sessionController = new AbortController();
@@ -272,8 +288,8 @@ export function createSession(
   async function syncPass(target: Selection): Promise<void> {
     // A pass that was aborted by pause() stays stale after resume() gives the selection a new controller.
     const signal = target.controller.signal;
-    const isLive = (): boolean => isCurrent(target) && !signal.aborted;
-    if (!isLive()) {
+    const isStillCurrent = (): boolean => isCurrent(target) && !signal.aborted;
+    if (!isStillCurrent()) {
       return;
     }
     const { address, feedStore } = target;
@@ -281,7 +297,7 @@ export function createSession(
       feedStore.getState().setSyncStatus('loading');
       markLoad('fetch:start');
       const page = await fetchLatest(address, 'user');
-      if (!isLive()) {
+      if (!isStillCurrent()) {
         return;
       }
       if (page === null) {
@@ -308,7 +324,7 @@ export function createSession(
         pagesLeft,
         'user',
       );
-      if (!isLive()) {
+      if (!isStillCurrent()) {
         return;
       }
       applyRange(feedStore, result, gap);
@@ -317,6 +333,10 @@ export function createSession(
         return;
       }
       pagesLeft -= result.pageCount;
+    }
+    // Recovery may add many rows; the open wallet keeps its newest SELECTED_FILL_LIMIT.
+    if (feedStore.getState().fills.length > SELECTED_FILL_LIMIT) {
+      feedStore.getState().trimToLatest(SELECTED_FILL_LIMIT);
     }
     target.retryAttempts = 0;
     feedStore.getState().setSyncStatus(restingStatus(address));
@@ -376,10 +396,13 @@ export function createSession(
   }
 
   function nextOlderWindowMs(windowMs: number, result: RangeFetchResult): number {
-    // An empty window says nothing about how far back the next fill is, so the next request
-    // asks for everything older at once; a non-full page means the window was too small.
+    // An empty window says nothing about how far back the next fill is, so it grows quickly
+    // without jumping to the start of history; a non-full page means the window was too small.
     if (result.rawCount === 0) {
-      return Number.POSITIVE_INFINITY;
+      // Past the cap a wider window cannot help, so the next request probes from the start.
+      return windowMs >= MAX_OLDER_WINDOW_MS
+        ? Number.POSITIVE_INFINITY
+        : Math.min(MAX_OLDER_WINDOW_MS, windowMs * EMPTY_WINDOW_GROWTH_FACTOR);
     }
     return result.pageCount === 1 ? Math.min(MAX_OLDER_WINDOW_MS, windowMs * 2) : windowMs;
   }
@@ -425,9 +448,9 @@ export function createSession(
         range.start,
         range.end,
         signal,
-        // The unbounded [0, C] request is a probe for the start of history; a full page there
-        // is finished later through the gap path.
-        Number.isFinite(windowMs) || gap !== undefined ? LOAD_OLDER_MAX_PAGES : 1,
+        // The [0, C] request is a probe for the start of history; a full page there is finished
+        // later through the gap path.
+        gap === undefined && range.start === 0 ? 1 : LOAD_OLDER_MAX_PAGES,
         'user',
       );
       if (!isCurrent(target) || signal.aborted) {
@@ -511,6 +534,9 @@ export function createSession(
     if (feed === undefined) {
       return;
     }
+    if (!isSubscribed) {
+      liveHeadAddresses.delete(user);
+    }
     if (!isSubscribed && feed.isSubscribed) {
       feed.freezeLiveCoverage();
     }
@@ -536,11 +562,15 @@ export function createSession(
   }
 
   // The record and its alerts are written in one call so an alert and its checkpoint stay atomic.
+  function commitRecords(changed: Record<string, WalletRecord>): void {
+    recordsStore.setState((state) => ({ byAddress: { ...state.byAddress, ...changed } }));
+    for (const [address, record] of Object.entries(changed)) {
+      saveWalletRecord(profileId, address, record);
+    }
+  }
+
   function commitRecord(address: string, record: WalletRecord): void {
-    recordsStore.setState((state) => ({
-      byAddress: { ...state.byAddress, [address]: record },
-    }));
-    saveWalletRecord(profileId, address, record);
+    commitRecords({ [address]: record });
   }
 
   function clearBannerTimer(): void {
@@ -617,7 +647,12 @@ export function createSession(
           return;
         }
         if (origin === 'snapshot') {
-          const range = newestFillsCoverage(parsed, SNAPSHOT_FILL_LIMIT);
+          const range = snapshotHeadCoverage(parsed);
+          if (range === null) {
+            liveHeadAddresses.delete(user);
+          } else {
+            liveHeadAddresses.add(user);
+          }
           feedStore.getState().ingest(parsed.fills, coverageOf(range));
           afterSnapshot(user, feedStore);
           return;
@@ -625,7 +660,7 @@ export function createSession(
         evaluateLiveFills(user, parsed.fills);
         feedStore.getState().ingest(parsed.fills);
         // After a drop the window stays frozen even if a batch was still queued.
-        if (parsed.rawNewestTime !== null && feedStore.getState().isSubscribed) {
+        if (parsed.rawNewestTime !== null && liveHeadAddresses.has(user)) {
           feedStore.getState().extendLiveCoverage(parsed.rawNewestTime);
         }
         // The margins avoid trimming on every batch.
@@ -745,6 +780,7 @@ export function createSession(
       inFlightFetches.clear();
       loadedHistory.clear();
       olderWindowMsByAddress.clear();
+      liveHeadAddresses.clear();
       filtersStore.setState({ byAddress: {} });
       recordsStore.setState({ isLoaded: false, byAddress: {} });
       for (const feedStore of feedStores.values()) {
@@ -839,12 +875,8 @@ export function createSession(
           };
         }
       }
-      if (Object.keys(changed).length === 0) {
-        return;
-      }
-      recordsStore.setState((state) => ({ byAddress: { ...state.byAddress, ...changed } }));
-      for (const [address, record] of Object.entries(changed)) {
-        saveWalletRecord(profileId, address, record);
+      if (Object.keys(changed).length > 0) {
+        commitRecords(changed);
       }
     },
 

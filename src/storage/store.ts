@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isRecord } from '../core/fills';
 
 export const MAX_STORED_ALERTS = 50;
 export const MAX_CHECKPOINT_KEYS = 500;
@@ -49,15 +50,11 @@ export function createDefaultRecord(): WalletRecord {
   return { schemaVersion: 1, rule: null, checkpoint: null, alerts: [] };
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function parseRule(value: unknown): AlertRule | null | undefined {
   if (value === null) {
     return null;
   }
-  if (!isObject(value)) {
+  if (!isRecord(value)) {
     return undefined;
   }
   const { enabled, threshold, activatedAt } = value;
@@ -79,7 +76,7 @@ function parseCheckpoint(value: unknown): Checkpoint | null | undefined {
   if (value === null) {
     return null;
   }
-  if (!isObject(value)) {
+  if (!isRecord(value)) {
     return undefined;
   }
   const { floor, keys } = value;
@@ -89,7 +86,7 @@ function parseCheckpoint(value: unknown): Checkpoint | null | undefined {
   const validKeys: CheckpointEntry[] = [];
   for (const entry of keys) {
     if (
-      !isObject(entry) ||
+      !isRecord(entry) ||
       typeof entry.key !== 'string' ||
       typeof entry.time !== 'number' ||
       !Number.isFinite(entry.time)
@@ -102,7 +99,7 @@ function parseCheckpoint(value: unknown): Checkpoint | null | undefined {
 }
 
 function parseAlert(value: unknown): StoredAlert | undefined {
-  if (!isObject(value)) {
+  if (!isRecord(value)) {
     return undefined;
   }
   const { id, fillKey, coin, side, notional, time, createdAt, read } = value;
@@ -140,7 +137,7 @@ function parseAlerts(value: unknown): StoredAlert[] | undefined {
 }
 
 function parseWalletRecord(value: unknown): WalletRecord | undefined {
-  if (!isObject(value) || value.schemaVersion !== 1) {
+  if (!isRecord(value) || value.schemaVersion !== 1) {
     return undefined;
   }
   const rule = parseRule(value.rule);

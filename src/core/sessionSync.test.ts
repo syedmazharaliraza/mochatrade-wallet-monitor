@@ -393,7 +393,7 @@ describe('session sync', () => {
       expect(probeRequestCount).toBe(1);
     });
 
-    it('a full snapshot within one millisecond adds no coverage', async () => {
+    it('a full snapshot within one millisecond claims only the millisecond after it', async () => {
       const template = recent.at(-1);
       if (template === undefined) throw new Error('fixture is empty');
       const sameMillisecond = Array.from({ length: 30 }, (_unused, index) => ({
@@ -408,7 +408,60 @@ describe('session sync', () => {
       connect(session, { [walletA.address]: sameMillisecond });
       const state = feedOf(session, walletA.address).getState();
       expect(state.fills).toHaveLength(30);
-      expect(state.windows).toEqual([]);
+      // Millisecond t may hold more fills than the 30 shown, so it stays uncovered.
+      expect(state.windows).toEqual([{ start: template.time + 1, end: template.time + 1 }]);
+    });
+
+    it('a coverage-less snapshot after reconnect cannot hide the disconnect gap', async () => {
+      const known = recent.slice(0, 1500);
+      const knownNewestTime = timeOf(known, -1);
+      const template = recent.at(-1);
+      if (template === undefined) throw new Error('fixture is empty');
+      const reconnectTime = knownNewestTime + 600_000;
+      const sameMillisecond = Array.from({ length: 30 }, (_unused, index) => ({
+        ...template,
+        time: reconnectTime,
+        tid: template.tid + 1 + index,
+      }));
+      api = installFakeInfoApi({ [walletA.address]: known });
+      jest.setSystemTime(knownNewestTime + 1000);
+      session = createSession([walletA], 'alice', createRequestQueue());
+      session.start();
+      await settle();
+      const first = connect(session, { [walletA.address]: known });
+      session.openWallet(walletA.address);
+      await settle();
+      const store = feedOf(session, walletA.address);
+      const log = recordStates(store);
+      expect(store.getState().syncStatus).toBe('synced');
+
+      first.serverClose();
+      jest.setSystemTime(reconnectTime + 1000);
+      api.setFills(walletA.address, [...known, ...sameMillisecond]);
+      api.holdResponses = true;
+      await advance(1500);
+      connect(session, { [walletA.address]: sameMillisecond });
+      const liveFill = { ...template, time: reconnectTime + 5, tid: template.tid + 500 };
+      FakeWebSocket.latest().receive(liveFrame(walletA.address, [liveFill]));
+      await advance(300);
+
+      expect(store.getState().gaps.length).toBeGreaterThan(0);
+      expect(store.getState().syncStatus).not.toBe('synced');
+
+      api.holdResponses = false;
+      api.releaseHeld();
+      await advanceUntil(() => store.getState().syncStatus === 'synced');
+      const byTimeRequests = api.requests.filter((request) => request.type === 'userFillsByTime');
+      // The newest known millisecond is fetched again, inclusively, up to the same-millisecond snapshot.
+      expect(
+        byTimeRequests.some(
+          (request) =>
+            (request.startTime ?? Infinity) <= knownNewestTime &&
+            (request.endTime ?? 0) >= reconnectTime,
+        ),
+      ).toBe(true);
+      expect(store.getState().gaps).toEqual([]);
+      expectNeverSyncedWithHole(log);
     });
   });
 
@@ -484,6 +537,48 @@ describe('session sync', () => {
       const requestsBefore = api.requests.length;
       await loadOlderOnce(walletA.address);
       expect(api.requests).toHaveLength(requestsBefore);
+    });
+
+    it('an empty older window grows geometrically instead of jumping to the start of history', async () => {
+      const dayMs = 24 * 60 * 60 * 1000;
+      const template = recent.at(-1);
+      if (template === undefined) throw new Error('fixture is empty');
+      const ancientFill = {
+        ...template,
+        time: timeOf(recent, 0) - 400 * dayMs,
+        tid: template.tid + 777_777,
+      };
+      api = installFakeInfoApi({ [walletA.address]: [ancientFill, ...recent] });
+      session = createSession([walletA], 'alice', createRequestQueue());
+      openSelected(walletA.address);
+      await settle();
+      const store = feedOf(session, walletA.address);
+      const widths: number[] = [];
+      let probeStartedAtWidth: number | null = null;
+      for (let call = 0; call < 40 && store.getState().olderStatus !== 'exhausted'; call += 1) {
+        const requestsBefore = api.requests.length;
+        await loadOlderOnce(walletA.address);
+        const first = api.requests[requestsBefore];
+        if (first?.startTime === undefined || first.endTime === undefined) continue;
+        if (first.startTime === 0) {
+          probeStartedAtWidth ??= widths.at(-1) ?? 0;
+          continue;
+        }
+        widths.push(first.endTime - first.startTime);
+      }
+      // The first request re-reads the boundary millisecond, which is already loaded, so it is not
+      // empty and only doubles. Every later empty window is 8 times wider until the 30-day cap.
+      const emptyGrowth = widths
+        .slice(1)
+        .slice(0, widths.slice(1).findIndex((width) => width >= 30 * dayMs) + 1);
+      emptyGrowth.slice(1).forEach((width, index) => {
+        const previous = emptyGrowth[index] ?? 0;
+        expect(width).toBe(Math.min(30 * dayMs, previous * 8));
+      });
+      expect(emptyGrowth.length).toBeGreaterThan(2);
+      // The start-of-history probe only follows an empty window at the cap.
+      expect(probeStartedAtWidth).toBe(30 * dayMs);
+      expect(store.getState().fills.some((fill) => fill.tid === ancientFill.tid)).toBe(true);
     });
 
     it('reaches the start of a history that begins soon after the epoch', async () => {
@@ -594,6 +689,41 @@ describe('session sync', () => {
       expect(fills.filter((fill) => fill.time === cutTime)).toHaveLength(tiedAtCut);
       expect(windows[0]?.start).toBe(cutTime);
       expect(olderStatus).toBe('idle');
+    });
+
+    it('recovery trims the selected wallet to the retention limit', async () => {
+      const dayMs = 24 * 60 * 60 * 1000;
+      const known = recent.slice(0, 100);
+      const bulk = [0, 1, 2, 3, 4, 5].flatMap((copy) =>
+        recent.map((fill) => ({
+          ...fill,
+          time: fill.time + (copy + 1) * dayMs,
+          tid: fill.tid + (copy + 1) * 10_000_000,
+        })),
+      );
+      api = installFakeInfoApi({ [walletA.address]: known });
+      jest.setSystemTime(timeOf(known, -1) + 1000);
+      session = createSession([walletA], 'alice', createRequestQueue());
+      session.start();
+      await settle();
+      const first = connect(session, { [walletA.address]: known });
+      session.openWallet(walletA.address);
+      await settle();
+      const store = feedOf(session, walletA.address);
+
+      first.serverClose();
+      api.setFills(walletA.address, [...known, ...bulk]);
+      jest.setSystemTime(timeOf(bulk, -1) + 1000);
+      await advance(1500);
+      connect(session, { [walletA.address]: bulk });
+      await advanceUntil(() => store.getState().syncStatus !== 'recovering', 300_000);
+      await advanceUntil(() => store.getState().gaps.length === 0, 300_000);
+
+      const fillCount = store.getState().fills.length;
+      expect(fillCount).toBeLessThanOrEqual(10_000 + 50);
+      expect(fillCount).toBeGreaterThan(0);
+      const keys = store.getState().fills.map((fill) => fill.key);
+      expect(new Set(keys).size).toBe(keys.length);
     });
 
     it('repeatedly opening and closing a wallet does not accumulate timers', async () => {

@@ -1,11 +1,11 @@
 import { createStore, useStore } from 'zustand';
+import { ADDRESS_PATTERN } from '../config/wallets';
 
 export type WalletHref = `/wallets/${string}`;
 
 export type LinkTarget =
   { kind: 'wallet'; address: string } | { kind: 'home' } | { kind: 'invalid' };
 
-const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 const APP_SCHEME_PATTERN = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i;
 const APP_SCHEME = 'walletdemo';
 const WALLETS_SEGMENT = 'wallets';

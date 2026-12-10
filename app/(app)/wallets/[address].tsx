@@ -29,6 +29,8 @@ import { Notice } from '../../../src/ui/Notice';
 import { OlderFooter } from '../../../src/ui/OlderFooter';
 import { WalletStatus } from '../../../src/ui/WalletStatus';
 
+export { ErrorBoundary } from 'expo-router';
+
 // Within this distance of the top the list follows new trades instead of holding them back.
 const FOLLOW_LATEST_OFFSET_PX = 120;
 const SCROLL_EVENT_THROTTLE_MS = 100;
@@ -81,7 +83,17 @@ function WalletActivity({ wallet }: { wallet: WalletConfig }) {
 
   // The banner and inbox can push another wallet on top of this one, so the selection is taken
   // again whenever this screen regains focus.
-  useFocusEffect(useCallback(() => openWallet(wallet.address), [openWallet, wallet.address]));
+  // Closing the selection resets the store to following the latest; if the user is still scrolled
+  // down, live rows would shift what they are reading.
+  useFocusEffect(
+    useCallback(() => {
+      const closeWallet = openWallet(wallet.address);
+      if (!isNearTopRef.current) {
+        setFollowingLatest(false);
+      }
+      return closeWallet;
+    }, [openWallet, setFollowingLatest, wallet.address]),
+  );
 
   // Snapshot rows can be on screen before the history response; the chain ends at the loaded list.
   const isHistoryVisible = visibleRows.length > 0 && syncStatus !== 'loading';
@@ -146,17 +158,20 @@ function WalletActivity({ wallet }: { wallet: WalletConfig }) {
 
   // The header lives inside the list so iOS's automatic content inset keeps it below the
   // translucent navigation bar; Android and web already lay content out below their headers.
-  const header = (
-    <View>
-      <View style={styles.header}>
-        <Text style={styles.address} selectable>
-          {wallet.address}
-        </Text>
-        <WalletStatus address={wallet.address} onRetry={handleRetry} />
+  const header = useMemo(
+    () => (
+      <View>
+        <View style={styles.header}>
+          <Text style={styles.address} selectable>
+            {wallet.address}
+          </Text>
+          <WalletStatus address={wallet.address} onRetry={handleRetry} />
+        </View>
+        <AlertSettings address={wallet.address} label={wallet.label} />
+        <FilterBar filters={filters} onChange={handleFiltersChange} />
       </View>
-      <AlertSettings address={wallet.address} label={wallet.label} />
-      <FilterBar filters={filters} onChange={handleFiltersChange} />
-    </View>
+    ),
+    [wallet.address, wallet.label, filters, handleRetry, handleFiltersChange],
   );
 
   return (

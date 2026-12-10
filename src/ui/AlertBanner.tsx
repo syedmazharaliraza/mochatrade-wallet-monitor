@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from 'zustand';
@@ -7,11 +7,9 @@ import { useSession } from '../core/session';
 import { colors } from './colors';
 import { alertSummary } from './statusText';
 
-// Leaves room for the "new trades" pill, which sits at the bottom of the wallet screen.
-const BANNER_BOTTOM_MARGIN_PX = 64;
-
 export function AlertBanner() {
   const router = useRouter();
+  const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const { bannerStore, markAlertRead, dismissBanner } = useSession();
   const latest = useStore(bannerStore, (state) => state.latest);
@@ -26,14 +24,15 @@ export function AlertBanner() {
   const handlePress = () => {
     markAlertRead(wallet.address, latest.alert.id);
     dismissBanner();
+    // The alert's wallet may already be on screen; a second copy would only stack on top of it.
+    if (pathname.toLowerCase() === `/wallets/${wallet.address}`.toLowerCase()) {
+      return;
+    }
     router.push({ pathname: '/wallets/[address]', params: { address: wallet.address } });
   };
 
   return (
-    <View
-      style={[styles.container, { bottom: insets.bottom + BANNER_BOTTOM_MARGIN_PX }]}
-      pointerEvents="box-none"
-    >
+    <View style={[styles.container, { paddingBottom: insets.bottom }]}>
       <View style={styles.banner}>
         <Pressable accessibilityRole="button" onPress={handlePress} style={styles.content}>
           <Text style={styles.title}>{wallet.label}</Text>
@@ -53,7 +52,7 @@ export function AlertBanner() {
 }
 
 const styles = StyleSheet.create({
-  container: { position: 'absolute', left: 12, right: 12, alignItems: 'center' },
+  container: { marginHorizontal: 12, alignItems: 'center' },
   banner: {
     width: '100%',
     maxWidth: 480,

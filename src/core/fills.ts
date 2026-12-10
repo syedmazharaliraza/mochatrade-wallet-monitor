@@ -39,6 +39,10 @@ const timeFormatter = new Intl.DateTimeFormat(undefined, {
   second: '2-digit',
 });
 
+export function formatFillTime(time: number): string {
+  return timeFormatter.format(time);
+}
+
 export function formatUsd(amount: number): string {
   return usdFormatter.format(amount);
 }
@@ -103,7 +107,7 @@ export function parseFill(raw: unknown): Fill | null {
     tid,
     oid,
     notionalText: formatUsd(notional),
-    timeText: timeFormatter.format(time),
+    timeText: formatFillTime(time),
   };
 }
 

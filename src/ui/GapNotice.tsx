@@ -1,24 +1,17 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import type { GapRow } from '../core/feed';
+import { formatFillTime } from '../core/fills';
 import { colors } from './colors';
 
 const GAP_NOTICE_HEIGHT = 48;
 const MAX_FONT_SCALE = 1.2;
 
-const gapTimeFormatter = new Intl.DateTimeFormat(undefined, {
-  month: 'short',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-});
-
 function gapText(gap: GapRow): string {
   if (gap.isPossibleLoss) {
-    return `Some trades at ${gapTimeFormatter.format(gap.start)} may be missing`;
+    return `Some trades at ${formatFillTime(gap.start)} may be missing`;
   }
-  return `Trades between ${gapTimeFormatter.format(gap.start)} and ${gapTimeFormatter.format(gap.end)} are not loaded · Tap to load`;
+  return `Trades between ${formatFillTime(gap.start)} and ${formatFillTime(gap.end)} are not loaded · Tap to load`;
 }
 
 interface GapNoticeProps {

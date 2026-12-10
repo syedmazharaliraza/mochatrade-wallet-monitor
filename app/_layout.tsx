@@ -14,6 +14,8 @@ import {
 } from '../src/core/session';
 import { Notice } from '../src/ui/Notice';
 
+export { ErrorBoundary } from 'expo-router';
+
 const requestQueue = createRequestQueue();
 // A browser tab that is hidden for a moment (switching tabs) keeps its connection; only a longer
 // absence closes it.

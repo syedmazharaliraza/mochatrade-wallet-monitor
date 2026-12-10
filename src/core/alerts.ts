@@ -18,7 +18,7 @@ export interface AlertContext {
   now: number;
 }
 
-export interface AlertDecision {
+interface AlertDecision {
   checkpoint: Checkpoint;
   alert: StoredAlert | null;
 }

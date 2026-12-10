@@ -1,7 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Fill, ParsedFills } from './fills';
 
-export type FillOrigin = 'history' | 'snapshot' | 'live';
 export type SyncStatus =
   'idle' | 'loading' | 'synced' | 'recovering' | 'partial' | 'failed' | 'stale';
 export type OlderStatus = 'idle' | 'loading' | 'failed' | 'exhausted' | 'limit';
