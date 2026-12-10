@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { memo, useCallback, useMemo } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { walletConfig } from '../../src/config/wallets';
@@ -43,6 +44,7 @@ const InboxRow = memo(function InboxRow({ item, now, onOpen }: InboxRowProps) {
 
 export default function InboxScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { recordsStore, markAlertRead, markAllAlertsRead } = useSession();
   // Only the alert lists are selected, so checkpoint-only updates do not re-render the inbox.
   const alertLists = useStore(
@@ -86,6 +88,7 @@ export default function InboxScreen() {
       </Pressable>
       <FlatList
         data={items}
+        contentContainerStyle={{ paddingBottom: insets.bottom }}
         keyExtractor={(item) => `${item.address}:${item.alert.id}`}
         renderItem={({ item }) => <InboxRow item={item} now={now} onOpen={handleOpen} />}
       />

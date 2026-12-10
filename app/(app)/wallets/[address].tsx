@@ -32,6 +32,8 @@ import { WalletStatus } from '../../../src/ui/WalletStatus';
 const FOLLOW_LATEST_OFFSET_PX = 120;
 const SCROLL_EVENT_THROTTLE_MS = 100;
 const PILL_MARGIN_PX = 12;
+// Keeps the last list item, the "Load older" footer, clear of the floating pill.
+const PILL_CLEARANCE_PX = 64;
 
 // FlashList can call these with `undefined` for a stale index while `data` shrinks (for example
 // when a filter is cleared mid-scroll), so none of them may assume a row exists.
@@ -171,7 +173,8 @@ function WalletActivity({ wallet }: { wallet: WalletConfig }) {
         // New trades are held in a pending buffer while the user is scrolled away, so the list
         // never needs to preserve the scroll position itself.
         maintainVisibleContentPosition={{ disabled: true }}
-        contentContainerStyle={{ paddingBottom: insets.bottom }}
+        automaticallyAdjustKeyboardInsets
+        contentContainerStyle={{ paddingBottom: insets.bottom + PILL_CLEARANCE_PX }}
       />
       {visiblePendingCount > 0 ? (
         <View

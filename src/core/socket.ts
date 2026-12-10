@@ -1,7 +1,7 @@
 import type { FillOrigin } from './feed';
 import { isRecord, parseFills, type ParsedFills } from './fills';
 
-export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
+export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'paused';
 
 export interface SocketCallbacks {
   onStatusChange: (status: ConnectionStatus) => void;
@@ -16,6 +16,14 @@ export interface SocketCallbacks {
 
 export interface FeedSocket {
   subscribe: (user: string) => void;
+  // Closes the connection and stops every timer while the app is in the background; the
+  // subscriptions are kept so resume() restores them.
+  pause: () => void;
+  // Delivers batches still queued for the 120 ms window, so the caller can change its state first.
+  flushPending: () => void;
+  resume: () => void;
+  // Skips the remaining backoff when the network is reported back; a no-op unless a retry is waiting.
+  reconnectNow: () => void;
   dispose: () => void;
 }
 
@@ -54,6 +62,7 @@ export function createFeedSocket(callbacks: SocketCallbacks): FeedSocket {
   let livenessTimer: ReturnType<typeof setTimeout> | null = null;
   let failedAttempts = 0;
   let isDisposed = false;
+  let isPaused = false;
 
   function send(message: object): void {
     if (socket !== null && socket.readyState === WebSocket.OPEN) {
@@ -219,6 +228,50 @@ export function createFeedSocket(callbacks: SocketCallbacks): FeedSocket {
       }
       subscribedUsers.add(normalizedUser);
       sendSubscribe(normalizedUser);
+    },
+
+    pause: () => {
+      if (isDisposed || isPaused) {
+        return;
+      }
+      isPaused = true;
+      stopTimers();
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      // Delivered before the close so the session still sees the foreground flag it already cleared.
+      flushPendingLiveFills();
+      const closingSocket = socket;
+      socket = null;
+      if (closingSocket !== null) {
+        closingSocket.onopen = null;
+        closingSocket.onmessage = null;
+        closingSocket.onclose = null;
+        closingSocket.close();
+      }
+      subscribedUsers.forEach((user) => callbacks.onSubscriptionChange(user, false));
+      callbacks.onStatusChange('paused');
+    },
+
+    flushPending: flushPendingLiveFills,
+
+    resume: () => {
+      if (isDisposed || !isPaused) {
+        return;
+      }
+      isPaused = false;
+      failedAttempts = 0;
+      callbacks.onStatusChange('reconnecting');
+      connect();
+    },
+
+    reconnectNow: () => {
+      if (isDisposed || isPaused || reconnectTimer === null) {
+        return;
+      }
+      clearTimeout(reconnectTimer);
+      connect();
     },
 
     dispose: () => {

@@ -1,10 +1,23 @@
-import { Redirect, Stack } from 'expo-router';
+import { Redirect, Stack, usePathname } from 'expo-router';
+import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { setPendingHref } from '../../src/core/deepLink';
 import { useAuth } from '../../src/core/session';
 import { AlertBanner } from '../../src/ui/AlertBanner';
 
+// A deep link must open on the watchlist when there is nothing to go back to.
+export const unstable_settings = { anchor: 'index' };
+
 export default function AppLayout() {
   const { status } = useAuth();
+  const pathname = usePathname();
+
+  // Saves a wallet link opened while signed out (cold start, or a web load/refresh) so sign-in can resume it.
+  useEffect(() => {
+    if (status === 'signedOut') {
+      setPendingHref(pathname);
+    }
+  }, [status, pathname]);
 
   // Restoring reads storage, which is fast but async; showing sign-in meanwhile would flash it
   // for a user who is already signed in.

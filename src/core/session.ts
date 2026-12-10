@@ -81,6 +81,10 @@ export interface Session {
   recordsStore: StoreApi<RecordsState>;
   bannerStore: StoreApi<BannerState>;
   start: () => void;
+  // Background: closes the connection and stops all timers and fetches; memory state is kept.
+  pause: () => void;
+  resume: () => void;
+  reconnectNow: () => void;
   dispose: () => void;
   openWallet: (address: string) => () => void;
   loadOlder: (address: string) => void;
@@ -158,6 +162,7 @@ export function createSession(
   let clockTimer: ReturnType<typeof setInterval> | null = null;
   let bannerTimer: ReturnType<typeof setTimeout> | null = null;
   let isForeground = true;
+  let isPaused = false;
 
   // Screens open wallets in effects that run before the session starts (and again after a
   // StrictMode dispose), so a fresh controller is made on demand once the old one was aborted.
@@ -264,14 +269,17 @@ export function createSession(
   // Loads the newest fills if needed, then fills the holes newest-first within one page budget.
   // Status is `synced` only when no hole is left.
   async function syncPass(target: Selection): Promise<void> {
-    if (!isCurrent(target)) {
+    // A pass that was aborted by pause() stays stale after resume() gives the selection a new controller.
+    const signal = target.controller.signal;
+    const isLive = (): boolean => isCurrent(target) && !signal.aborted;
+    if (!isLive()) {
       return;
     }
     const { address, feedStore } = target;
     if (!loadedHistory.has(address)) {
       feedStore.getState().setSyncStatus('loading');
       const page = await fetchLatest(address, 'user');
-      if (!isCurrent(target)) {
+      if (!isLive()) {
         return;
       }
       if (page === null) {
@@ -292,11 +300,11 @@ export function createSession(
         address,
         gap.start,
         gap.end,
-        target.controller.signal,
+        signal,
         pagesLeft,
         'user',
       );
-      if (!isCurrent(target)) {
+      if (!isLive()) {
         return;
       }
       applyRange(feedStore, result, gap);
@@ -318,13 +326,14 @@ export function createSession(
       return;
     }
     target.isSyncing = true;
+    const signal = target.controller.signal;
     try {
       do {
         target.needsResync = false;
         await syncPass(target);
       } while (target.needsResync && isCurrent(target));
     } catch {
-      if (isCurrent(target)) {
+      if (isCurrent(target) && !signal.aborted) {
         failSync(target);
       }
     } finally {
@@ -402,6 +411,7 @@ export function createSession(
       end: newestWindow.start,
     };
 
+    const signal = target.controller.signal;
     target.isSyncing = true;
     feed.setOlderStatus('loading');
     try {
@@ -410,13 +420,13 @@ export function createSession(
         address,
         range.start,
         range.end,
-        target.controller.signal,
+        signal,
         // The unbounded [0, C] request is a probe for the start of history; a full page there
         // is finished later through the gap path.
         Number.isFinite(windowMs) || gap !== undefined ? LOAD_OLDER_MAX_PAGES : 1,
         'user',
       );
-      if (!isCurrent(target)) {
+      if (!isCurrent(target) || signal.aborted) {
         return;
       }
       applyRange(feedStore, result, gap);
@@ -436,7 +446,7 @@ export function createSession(
       const reachedStart = after.windows[after.windows.length - 1]?.start === 0;
       after.setOlderStatus(reachedStart ? 'exhausted' : 'idle');
     } catch {
-      // Only an abort throws here, which means the wallet was closed and nothing is left to update.
+      // Only an abort throws here: the wallet was closed or the app paused, so nothing is left to update.
     } finally {
       target.isSyncing = false;
       if (target.needsResync && isCurrent(target)) {
@@ -584,6 +594,12 @@ export function createSession(
     }
   }
 
+  // A batch is judged by when it was received, so queued fills are delivered before the flag flips.
+  function applyForeground(nextIsForeground: boolean): void {
+    socket?.flushPending();
+    isForeground = nextIsForeground;
+  }
+
   function connect(): void {
     socket = createFeedSocket({
       // Errors arrive after the socket opens, so going live is the point where an old one is stale.
@@ -643,13 +659,73 @@ export function createSession(
           return;
         }
         recordsStore.setState({ isLoaded: true, byAddress });
-        connect();
+        if (!isPaused) {
+          connect();
+        }
       });
     },
+
+    pause: () => {
+      if (!isRunning || isPaused) {
+        return;
+      }
+      isPaused = true;
+      applyForeground(false);
+      socket?.pause();
+      if (clockTimer !== null) {
+        clearInterval(clockTimer);
+        clockTimer = null;
+      }
+      dismissBanner();
+      sessionController.abort();
+      inFlightFetches.clear();
+      lazyHistoryRequested.clear();
+      for (const [address, feedStore] of feedStores) {
+        const { syncStatus } = feedStore.getState();
+        if (syncStatus === 'loading' || syncStatus === 'recovering') {
+          feedStore.getState().setSyncStatus(restingStatus(address));
+        }
+      }
+      if (selection !== null) {
+        // Aborting keeps the selection; resume() re-syncs it from the next snapshot.
+        selection.controller.abort();
+        clearRetryTimer(selection);
+        if (selection.feedStore.getState().olderStatus === 'loading') {
+          selection.feedStore.getState().setOlderStatus('idle');
+        }
+      }
+      if (socket === null) {
+        connectionStore.setState({ status: 'paused' });
+      }
+    },
+
+    resume: () => {
+      applyForeground(true);
+      if (!isRunning || !isPaused) {
+        return;
+      }
+      isPaused = false;
+      if (selection !== null) {
+        selection.controller = new AbortController();
+      }
+      clockStore.setState({ now: Date.now() });
+      clockTimer = setInterval(() => clockStore.setState({ now: Date.now() }), CLOCK_INTERVAL_MS);
+      if (socket !== null) {
+        socket.resume();
+        return;
+      }
+      connectionStore.setState({ status: 'connecting' });
+      if (recordsStore.getState().isLoaded) {
+        connect();
+      }
+    },
+
+    reconnectNow: () => socket?.reconnectNow(),
 
     dispose: () => {
       epoch += 1;
       isRunning = false;
+      isPaused = false;
       sessionController.abort();
       socket?.dispose();
       socket = null;
@@ -695,13 +771,13 @@ export function createSession(
     },
 
     loadOlder: (address) => {
-      if (selection?.address === address) {
+      if (!isPaused && selection?.address === address) {
         void loadOlderPage(selection);
       }
     },
 
     retrySync: (address) => {
-      if (selection?.address === address) {
+      if (!isPaused && selection?.address === address) {
         selection.retryAttempts = 0;
         void runSync(selection);
       }
@@ -710,9 +786,7 @@ export function createSession(
     setWalletFilters: (address, filters) =>
       filtersStore.setState((state) => ({ byAddress: { ...state.byAddress, [address]: filters } })),
 
-    setForeground: (nextIsForeground) => {
-      isForeground = nextIsForeground;
-    },
+    setForeground: applyForeground,
 
     saveAlertRule: (address, input) => {
       const threshold = parseThreshold(input.threshold);

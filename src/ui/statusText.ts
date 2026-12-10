@@ -19,6 +19,8 @@ export function liveStatusText(connection: ConnectionStatus, isSubscribed: boole
       return 'Reconnecting…';
     case 'offline':
       return 'Offline, retrying';
+    case 'paused':
+      return 'Paused';
   }
 }
 

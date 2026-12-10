@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { signOut, useAuth } from '../../src/core/session';
 import { colors } from '../../src/ui/colors';
 
@@ -8,7 +9,7 @@ export default function SettingsScreen() {
   const { profile } = useAuth();
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.container}>
       <Text style={styles.label}>Signed in as</Text>
       <Text style={styles.profileName}>{profile?.name ?? 'Unknown profile'}</Text>
       <Pressable accessibilityRole="button" onPress={signOut} style={styles.action}>
@@ -20,7 +21,7 @@ export default function SettingsScreen() {
       <Text style={styles.hint}>
         Signing out keeps this profile&apos;s alert rules, inbox and checkpoints on the device.
       </Text>
-    </View>
+    </SafeAreaView>
   );
 }
 
