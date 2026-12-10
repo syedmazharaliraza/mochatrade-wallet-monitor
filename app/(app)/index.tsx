@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { Link, Stack, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { walletConfig, type WalletConfig } from '../../src/config/wallets';
@@ -37,6 +37,14 @@ function WatchlistItem({ wallet, onSelect }: WatchlistItemProps) {
   );
 }
 
+function SettingsLink() {
+  return (
+    <Link href="/settings" accessibilityRole="link">
+      <Text style={styles.headerLink}>Settings</Text>
+    </Link>
+  );
+}
+
 export default function WatchlistScreen() {
   const router = useRouter();
   const connectionError = useConnectionError();
@@ -50,6 +58,7 @@ export default function WatchlistScreen() {
   }
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic">
+      <Stack.Screen options={{ headerRight: SettingsLink }} />
       {connectionError === null ? null : (
         <Text style={styles.error}>Connection error: {connectionError}</Text>
       )}
@@ -61,5 +70,6 @@ export default function WatchlistScreen() {
 }
 
 const styles = StyleSheet.create({
+  headerLink: { fontSize: 15, fontWeight: '600', color: colors.accent },
   error: { padding: 12, fontSize: 13, color: colors.mutedText },
 });

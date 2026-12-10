@@ -1,6 +1,14 @@
 import { createContext, useContext } from 'react';
 import { createStore, useStore, type StoreApi } from 'zustand';
+import { findProfile, type Profile } from '../config/profiles';
 import type { WalletConfig } from '../config/wallets';
+import {
+  clearActiveProfileId,
+  loadActiveProfileId,
+  loadWalletRecord,
+  saveActiveProfileId,
+  type WalletRecord,
+} from '../storage/store';
 import {
   createFeedStore,
   DEFAULT_FILTERS,
@@ -14,7 +22,7 @@ import {
 } from './feed';
 import { FILLS_PAGE_LIMIT, SNAPSHOT_FILL_LIMIT, type ParsedFills } from './fills';
 import {
-  createRequestQueue,
+  type RequestQueue,
   fetchRangeForward,
   fetchUserFills,
   type RangeFetchResult,
@@ -35,12 +43,27 @@ interface ClockState {
   now: number;
 }
 
+// Alert state loaded from storage before the socket subscribes, so a fill is never evaluated
+// against a checkpoint that has not been read yet.
+interface RecordsState {
+  isLoaded: boolean;
+  byAddress: Readonly<Record<string, WalletRecord>>;
+}
+
+export type AuthStatus = 'restoring' | 'signedOut' | 'signedIn';
+
+export interface AuthState {
+  status: AuthStatus;
+  profile: Profile | null;
+}
+
 export interface Session {
   feedStores: ReadonlyMap<string, FeedStore>;
   connectionStore: StoreApi<ConnectionState>;
   filtersStore: StoreApi<FiltersState>;
   // One shared tick so relative times ("3 h ago") update without a timer per row.
   clockStore: StoreApi<ClockState>;
+  recordsStore: StoreApi<RecordsState>;
   start: () => void;
   dispose: () => void;
   openWallet: (address: string) => () => void;
@@ -81,7 +104,13 @@ function isSettledStatus(status: SyncStatus): boolean {
   return status === 'synced' || status === 'partial' || status === 'stale';
 }
 
-export function createSession(wallets: readonly WalletConfig[]): Session {
+// The queue is passed in because the API's rate limit applies to the device: one queue shared by
+// every session keeps the budget and 429 backoff across a profile switch.
+export function createSession(
+  wallets: readonly WalletConfig[],
+  profileId: string,
+  requestQueue: RequestQueue,
+): Session {
   const feedStores = new Map<string, FeedStore>();
   for (const wallet of wallets) {
     feedStores.set(wallet.address, createFeedStore());
@@ -92,13 +121,16 @@ export function createSession(wallets: readonly WalletConfig[]): Session {
   }));
   const filtersStore = createStore<FiltersState>(() => ({ byAddress: {} }));
   const clockStore = createStore<ClockState>(() => ({ now: Date.now() }));
-  const requestQueue = createRequestQueue();
+  const recordsStore = createStore<RecordsState>(() => ({ isLoaded: false, byAddress: {} }));
   const lazyHistoryRequested = new Set<string>();
   const inFlightFetches = new Map<string, Promise<ParsedFills | null>>();
   const loadedHistory = new Set<string>();
   const olderWindowMsByAddress = new Map<string, number>();
   let selection: Selection | null = null;
   let sessionController = new AbortController();
+  // Bumped by dispose(); continuations that started under an older epoch must not touch state.
+  let epoch = 0;
+  let isRunning = false;
   let socket: FeedSocket | null = null;
   let clockTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -450,56 +482,87 @@ export function createSession(wallets: readonly WalletConfig[]): Session {
     }
   }
 
+  async function loadRecords(): Promise<Record<string, WalletRecord>> {
+    const records = await Promise.all(
+      wallets.map((wallet) => loadWalletRecord(profileId, wallet.address)),
+    );
+    const byAddress: Record<string, WalletRecord> = {};
+    wallets.forEach((wallet, index) => {
+      const record = records[index];
+      if (record !== undefined) {
+        byAddress[wallet.address] = record;
+      }
+    });
+    return byAddress;
+  }
+
+  function connect(): void {
+    socket = createFeedSocket({
+      // Errors arrive after the socket opens, so going live is the point where an old one is stale.
+      onStatusChange: (status) =>
+        connectionStore.setState(status === 'live' ? { status, lastError: null } : { status }),
+      onError: (message) => connectionStore.setState({ lastError: message }),
+      onSubscriptionChange: handleSubscriptionChange,
+      onFills: (user, parsed, origin) => {
+        const feedStore = feedStores.get(user);
+        if (feedStore === undefined) {
+          return;
+        }
+        if (origin === 'snapshot') {
+          const range = newestFillsCoverage(parsed, SNAPSHOT_FILL_LIMIT);
+          feedStore.getState().ingest(parsed.fills, coverageOf(range));
+          afterSnapshot(user, feedStore);
+          return;
+        }
+        feedStore.getState().ingest(parsed.fills);
+        // After a drop the window stays frozen even if a batch was still queued.
+        if (parsed.rawNewestTime !== null && feedStore.getState().isSubscribed) {
+          feedStore.getState().extendLiveCoverage(parsed.rawNewestTime);
+        }
+        // The margins avoid trimming on every batch.
+        const keptFillLimit =
+          selection?.address === user ? SELECTED_FILL_LIMIT : CLOSED_WALLET_FILL_LIMIT;
+        const margin = selection?.address === user ? LIVE_TRIM_MARGIN : CLOSED_WALLET_FILL_LIMIT;
+        if (feedStore.getState().fills.length > keptFillLimit + margin) {
+          feedStore.getState().trimToLatest(keptFillLimit);
+        }
+      },
+    });
+    for (const address of feedStores.keys()) {
+      socket.subscribe(address);
+    }
+  }
+
   return {
     feedStores,
     connectionStore,
     filtersStore,
     clockStore,
+    recordsStore,
 
     start: () => {
-      if (socket !== null) {
+      if (isRunning) {
         return;
       }
+      isRunning = true;
+      const startEpoch = epoch;
       connectionStore.setState({ status: 'connecting', lastError: null });
       clockTimer = setInterval(() => clockStore.setState({ now: Date.now() }), CLOCK_INTERVAL_MS);
-      socket = createFeedSocket({
-        // Errors arrive after the socket opens, so going live is the point where an old one is stale.
-        onStatusChange: (status) =>
-          connectionStore.setState(status === 'live' ? { status, lastError: null } : { status }),
-        onError: (message) => connectionStore.setState({ lastError: message }),
-        onSubscriptionChange: handleSubscriptionChange,
-        onFills: (user, parsed, origin) => {
-          const feedStore = feedStores.get(user);
-          if (feedStore === undefined) {
-            return;
-          }
-          if (origin === 'snapshot') {
-            const range = newestFillsCoverage(parsed, SNAPSHOT_FILL_LIMIT);
-            feedStore.getState().ingest(parsed.fills, coverageOf(range));
-            afterSnapshot(user, feedStore);
-            return;
-          }
-          feedStore.getState().ingest(parsed.fills);
-          // After a drop the window stays frozen even if a batch was still queued.
-          if (parsed.rawNewestTime !== null && feedStore.getState().isSubscribed) {
-            feedStore.getState().extendLiveCoverage(parsed.rawNewestTime);
-          }
-          // The margins avoid trimming on every batch.
-          const keptFillLimit =
-            selection?.address === user ? SELECTED_FILL_LIMIT : CLOSED_WALLET_FILL_LIMIT;
-          const margin = selection?.address === user ? LIVE_TRIM_MARGIN : CLOSED_WALLET_FILL_LIMIT;
-          if (feedStore.getState().fills.length > keptFillLimit + margin) {
-            feedStore.getState().trimToLatest(keptFillLimit);
-          }
-        },
+      void loadRecords().then((byAddress) => {
+        if (epoch !== startEpoch) {
+          return;
+        }
+        recordsStore.setState({ isLoaded: true, byAddress });
+        connect();
       });
-      for (const address of feedStores.keys()) {
-        socket.subscribe(address);
-      }
     },
 
     dispose: () => {
+      epoch += 1;
+      isRunning = false;
       sessionController.abort();
+      socket?.dispose();
+      socket = null;
       if (selection !== null) {
         closeSelection(selection);
       }
@@ -512,8 +575,7 @@ export function createSession(wallets: readonly WalletConfig[]): Session {
       loadedHistory.clear();
       olderWindowMsByAddress.clear();
       filtersStore.setState({ byAddress: {} });
-      socket?.dispose();
-      socket = null;
+      recordsStore.setState({ isLoaded: false, byAddress: {} });
       for (const feedStore of feedStores.values()) {
         feedStore.getState().setSubscribed(false);
       }
@@ -557,6 +619,38 @@ export function createSession(wallets: readonly WalletConfig[]): Session {
     setWalletFilters: (address, filters) =>
       filtersStore.setState((state) => ({ byAddress: { ...state.byAddress, [address]: filters } })),
   };
+}
+
+export const authStore = createStore<AuthState>(() => ({ status: 'restoring', profile: null }));
+
+// Resolves the stored profile id against the known profiles, so an unknown or stale id means
+// signed out rather than a session for a profile that does not exist.
+export async function restoreAuth(): Promise<void> {
+  const profile = findProfile((await loadActiveProfileId()) ?? '');
+  if (authStore.getState().status !== 'restoring') {
+    return;
+  }
+  authStore.setState(
+    profile === undefined
+      ? { status: 'signedOut', profile: null }
+      : { status: 'signedIn', profile },
+  );
+}
+
+export function signIn(profile: Profile): void {
+  saveActiveProfileId(profile.id);
+  authStore.setState({ status: 'signedIn', profile });
+}
+
+// Only the active-profile selection is cleared; the profile's stored rules, alerts and
+// checkpoints stay for its next sign-in.
+export function signOut(): void {
+  clearActiveProfileId();
+  authStore.setState({ status: 'signedOut', profile: null });
+}
+
+export function useAuth(): AuthState {
+  return useStore(authStore);
 }
 
 export const SessionContext = createContext<Session | null>(null);

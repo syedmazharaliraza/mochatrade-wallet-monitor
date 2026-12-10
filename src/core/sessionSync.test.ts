@@ -7,6 +7,7 @@ import {
   type RawFill,
 } from '../../test/fixtures';
 import type { FeedStore, SyncStatus } from './feed';
+import { createRequestQueue } from './history';
 import { createSession, type Session } from './session';
 
 const walletA = { label: 'A', address: trader1Address };
@@ -125,8 +126,9 @@ describe('session sync', () => {
     it('live fill arriving before the history response is shown once', async () => {
       api = installFakeInfoApi({ [walletA.address]: recent });
       api.holdResponses = true;
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.start();
+      await settle();
       connect(session, { [walletA.address]: null });
       session.openWallet(walletA.address);
       await settle();
@@ -148,8 +150,9 @@ describe('session sync', () => {
 
     it('overlapping snapshot and history produce no duplicates and one window', async () => {
       api = installFakeInfoApi({ [walletA.address]: recent });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.start();
+      await settle();
       connect(session, { [walletA.address]: recent });
       session.openWallet(walletA.address);
       await settle();
@@ -163,8 +166,9 @@ describe('session sync', () => {
 
     it('a snapshot that arrives after the history response overlaps it without duplicates', async () => {
       api = installFakeInfoApi({ [walletA.address]: recent });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.start();
+      await settle();
       connect(session, { [walletA.address]: null });
       session.openWallet(walletA.address);
       await settle();
@@ -186,8 +190,9 @@ describe('session sync', () => {
     ): Promise<FakeWebSocket> {
       api = installFakeInfoApi(Object.fromEntries(wallets.map((w) => [w.address, before])));
       jest.setSystemTime(timeOf(before, -1) + 1000);
-      session = createSession(wallets);
+      session = createSession(wallets, 'alice', createRequestQueue());
       session.start();
+      await settle();
       const snapshots = Object.fromEntries(wallets.map((w) => [w.address, before]));
       const socket = connect(session, snapshots);
       open.forEach((address) => session.openWallet(address));
@@ -330,8 +335,9 @@ describe('session sync', () => {
     it('does not take the device clock as coverage, so a fast clock cannot hide a hole', async () => {
       api = installFakeInfoApi({ [walletA.address]: before });
       jest.setSystemTime(timeOf(before, -1) + 3_600_000);
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.start();
+      await settle();
       connect(session, { [walletA.address]: before });
       session.openWallet(walletA.address);
       await settle();
@@ -348,8 +354,9 @@ describe('session sync', () => {
       if (lateFill === undefined) throw new Error('fixture is too small');
       api = installFakeInfoApi({ [walletA.address]: known });
       jest.setSystemTime(timeOf(known, -1) + 1000);
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.start();
+      await settle();
       const socket = connect(session, { [walletA.address]: known });
       session.openWallet(walletA.address);
       await settle();
@@ -368,7 +375,7 @@ describe('session sync', () => {
 
     it('[0, C] older request fetches at most one page', async () => {
       api = installFakeInfoApi({ [walletA.address]: allHistory });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.openWallet(walletA.address);
       await settle();
       const store = feedOf(session, walletA.address);
@@ -395,8 +402,9 @@ describe('session sync', () => {
       }));
       api = installFakeInfoApi({ [walletA.address]: [] });
       jest.setSystemTime(template.time + 1000);
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.start();
+      await settle();
       connect(session, { [walletA.address]: sameMillisecond });
       const state = feedOf(session, walletA.address).getState();
       expect(state.fills).toHaveLength(30);
@@ -408,7 +416,7 @@ describe('session sync', () => {
     it('treats a request that never answers as an upstream failure', async () => {
       api = installFakeInfoApi({ [walletA.address]: recent });
       api.holdResponses = true;
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.openWallet(walletA.address);
       await advance(20_500);
       expect(feedOf(session, walletA.address).getState().syncStatus).toBe('failed');
@@ -429,7 +437,7 @@ describe('session sync', () => {
 
     it('extends the loaded history backward, closes any hole a probe leaves, and never duplicates', async () => {
       api = installFakeInfoApi({ [walletA.address]: allHistory });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       openSelected(walletA.address);
       await settle();
       const store = feedOf(session, walletA.address);
@@ -461,7 +469,7 @@ describe('session sync', () => {
 
     it('reaches the start of history, loads all of it and then stops asking', async () => {
       api = installFakeInfoApi({ [walletA.address]: allHistory });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       openSelected(walletA.address);
       await settle();
       const store = feedOf(session, walletA.address);
@@ -483,7 +491,7 @@ describe('session sync', () => {
       const early = shiftedCopy(allHistory, shift, 0);
       api = installFakeInfoApi({ [walletA.address]: early });
       jest.setSystemTime(timeOf(early, -1) + 1000);
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       openSelected(walletA.address);
       await settle();
       const store = feedOf(session, walletA.address);
@@ -499,7 +507,7 @@ describe('session sync', () => {
     it('stops at 10,000 rows and reports the limit', async () => {
       const copies = [0, 1, 2].map((index) => shiftedCopy(allHistory, -index * 7_200_000, index));
       api = installFakeInfoApi({ [walletA.address]: copies.flat() });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       openSelected(walletA.address);
       await settle();
       const store = feedOf(session, walletA.address);
@@ -519,7 +527,7 @@ describe('session sync', () => {
 
     it('marks load older failed on an upstream error and works again on the next try', async () => {
       api = installFakeInfoApi({ [walletA.address]: allHistory });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       openSelected(walletA.address);
       await settle();
       const store = feedOf(session, walletA.address);
@@ -533,7 +541,7 @@ describe('session sync', () => {
 
     it('drops a load-older response that arrives after the wallet was closed', async () => {
       api = installFakeInfoApi({ [walletA.address]: allHistory });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       const close = openSelected(walletA.address);
       await settle();
       const store = feedOf(session, walletA.address);
@@ -556,7 +564,7 @@ describe('session sync', () => {
       const onRejection = (reason: unknown) => rejections.push(reason);
       process.on('unhandledRejection', onRejection);
       api = installFakeInfoApi({ [walletA.address]: allHistory });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       const close = openSelected(walletA.address);
       await new Promise((resolve) => setTimeout(resolve, 20));
       api.holdResponses = true;
@@ -572,7 +580,7 @@ describe('session sync', () => {
   describe('retention when a wallet is closed', () => {
     it('trims to the latest 200 fills, keeps a tie at the cut together and moves the window start', async () => {
       api = installFakeInfoApi({ [walletA.address]: recent });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       const close = session.openWallet(walletA.address);
       await settle();
       const store = feedOf(session, walletA.address);
@@ -590,7 +598,7 @@ describe('session sync', () => {
 
     it('repeatedly opening and closing a wallet does not accumulate timers', async () => {
       api = installFakeInfoApi({ [walletA.address]: recent });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       for (let cycle = 0; cycle < 30; cycle += 1) {
         session.openWallet(walletA.address)();
         await settle();
@@ -604,8 +612,9 @@ describe('session sync', () => {
   describe('connection', () => {
     it('a quiet wallet stays live while pongs arrive and no fills do', async () => {
       api = installFakeInfoApi({ [walletA.address]: recent });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.start();
+      await settle();
       const socket = connect(session, { [walletA.address]: recent });
       session.openWallet(walletA.address);
       await settle();
@@ -620,8 +629,9 @@ describe('session sync', () => {
 
     it('goes reconnecting when the server stops answering pings', async () => {
       api = installFakeInfoApi({ [walletA.address]: recent });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.start();
+      await settle();
       connect(session, { [walletA.address]: recent });
       await advance(70_000);
       expect(session.connectionStore.getState().status).toBe('reconnecting');
@@ -631,8 +641,9 @@ describe('session sync', () => {
   describe('dispose', () => {
     it('leaves no timers and a closed socket, even mid-recovery with a retry scheduled', async () => {
       api = installFakeInfoApi({ [walletA.address]: recent.slice(0, 1500) });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.start();
+      await settle();
       const first = connect(session, { [walletA.address]: recent.slice(0, 1500) });
       session.openWallet(walletA.address);
       await settle();
@@ -655,8 +666,9 @@ describe('session sync', () => {
 
     it('leaves no timers while a load-older request is in flight', async () => {
       api = installFakeInfoApi({ [walletA.address]: allHistory });
-      session = createSession([walletA]);
+      session = createSession([walletA], 'alice', createRequestQueue());
       session.start();
+      await settle();
       connect(session, { [walletA.address]: recent });
       session.openWallet(walletA.address);
       await settle();

@@ -1,5 +1,6 @@
 import { FakeWebSocket } from '../../test/FakeWebSocket';
 import { rawUserFillsFixtures } from '../../test/fixtures';
+import { createRequestQueue } from './history';
 import { createSession } from './session';
 
 const walletA = { label: 'A', address: '0xf5d81a135f756ca16544e53c20fc20643ec3ad53' };
@@ -58,7 +59,7 @@ describe('session', () => {
 
   it('ignores a late history response for a wallet that is no longer selected', async () => {
     const pending = deferredFetch();
-    const session = createSession([walletA, walletB]);
+    const session = createSession([walletA, walletB], 'alice', createRequestQueue());
     const closeA = session.openWallet(walletA.address);
     closeA();
     session.openWallet(walletB.address);
@@ -72,7 +73,7 @@ describe('session', () => {
 
   it("drops a closed wallet's late response and restores its pre-open status", async () => {
     const pending = deferredFetch();
-    const session = createSession([walletA]);
+    const session = createSession([walletA], 'alice', createRequestQueue());
     expect(stateOf(session, walletA.address).syncStatus).toBe('idle');
     const close = session.openWallet(walletA.address);
     expect(stateOf(session, walletA.address).syncStatus).toBe('loading');
@@ -87,8 +88,9 @@ describe('session', () => {
 
   it('ingests the history response of the wallet that is still selected', async () => {
     const pending = deferredFetch();
-    const session = createSession([walletA]);
+    const session = createSession([walletA], 'alice', createRequestQueue());
     session.start();
+    await settle();
     goLive(walletA.address);
     session.openWallet(walletA.address);
     pending[0]?.respond(rawUserFillsFixtures.trader1Full);
@@ -102,7 +104,7 @@ describe('session', () => {
     globalThis.fetch = jest
       .fn()
       .mockResolvedValue({ ok: false, status: 429, json: () => Promise.resolve(null) });
-    const session = createSession([walletA]);
+    const session = createSession([walletA], 'alice', createRequestQueue());
     session.openWallet(walletA.address);
     await settle();
     expect(stateOf(session, walletA.address).syncStatus).toBe('failed');
@@ -112,8 +114,9 @@ describe('session', () => {
 
   it('lazy and open share one in-flight request', async () => {
     const pending = deferredFetch();
-    const session = createSession([walletA]);
+    const session = createSession([walletA], 'alice', createRequestQueue());
     session.start();
+    await settle();
     const socket = FakeWebSocket.latest();
     socket.open();
     socket.receive({
@@ -141,11 +144,13 @@ describe('session', () => {
 
   it('a restarted session (dispose then start) can open a wallet and load history', async () => {
     const pending = deferredFetch();
-    const session = createSession([walletA]);
+    const session = createSession([walletA], 'alice', createRequestQueue());
     session.start();
+    await settle();
     session.openWallet(walletA.address);
     session.dispose();
     session.start();
+    await settle();
     goLive(walletA.address);
     session.openWallet(walletA.address);
     // Answer every request that was made, as a real server would.
@@ -158,11 +163,12 @@ describe('session', () => {
     session.dispose();
   });
 
-  it('connection error text is cleared after the socket goes live again', () => {
+  it('connection error text is cleared after the socket goes live again', async () => {
     jest.useFakeTimers();
     deferredFetch();
-    const session = createSession([walletA]);
+    const session = createSession([walletA], 'alice', createRequestQueue());
     session.start();
+    await jest.advanceTimersByTimeAsync(0);
     const first = FakeWebSocket.latest();
     first.open();
     first.receive({ channel: 'error', data: 'Already subscribed' });
@@ -180,8 +186,9 @@ describe('session', () => {
 
   it('closes the socket and leaves the store untouched after dispose', async () => {
     const pending = deferredFetch();
-    const session = createSession([walletA]);
+    const session = createSession([walletA], 'alice', createRequestQueue());
     session.start();
+    await settle();
     session.openWallet(walletA.address);
     session.dispose();
     pending[0]?.respond(rawUserFillsFixtures.trader1Full);
