@@ -3,12 +3,12 @@ export interface WalletConfig {
   address: string;
 }
 
-export type WalletConfigResult =
+type WalletConfigResult =
   | { isValid: true; wallets: readonly WalletConfig[] }
   | { isValid: false; errors: readonly string[] };
 
 const MAX_WALLETS = 5;
-const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
+export const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 
 // The single editable list: change these addresses to monitor different wallets.
 const CONFIGURED_WALLETS: readonly WalletConfig[] = [
