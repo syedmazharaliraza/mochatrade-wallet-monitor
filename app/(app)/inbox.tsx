@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { memo, useCallback, useMemo } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
@@ -82,17 +82,19 @@ export default function InboxScreen() {
     );
   }
   return (
-    <View style={styles.container}>
-      <Pressable accessibilityRole="button" onPress={markAllAlertsRead} style={styles.markAll}>
-        <Text style={styles.markAllLabel}>Mark all read</Text>
-      </Pressable>
-      <FlatList
-        data={items}
-        contentContainerStyle={{ paddingBottom: insets.bottom }}
-        keyExtractor={(item) => `${item.address}:${item.alert.id}`}
-        renderItem={({ item }) => <InboxRow item={item} now={now} onOpen={handleOpen} />}
-      />
-    </View>
+    <FlatList
+      style={styles.container}
+      data={items}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={{ paddingBottom: insets.bottom }}
+      keyExtractor={(item) => `${item.address}:${item.alert.id}`}
+      renderItem={({ item }) => <InboxRow item={item} now={now} onOpen={handleOpen} />}
+      ListHeaderComponent={
+        <Pressable accessibilityRole="button" onPress={markAllAlertsRead} style={styles.markAll}>
+          <Text style={styles.markAllLabel}>Mark all read</Text>
+        </Pressable>
+      }
+    />
   );
 }
 
