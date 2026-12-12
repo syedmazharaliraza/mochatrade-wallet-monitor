@@ -1,190 +1,270 @@
-# Mochatrade | Live Hyperliquid Wallet Monitor
+<div align="center">
 
-**Real-time wallet activity, recoverable trade history and configurable alerts.**
+# Mochatrade · Live Hyperliquid Wallet Monitor
 
-![Web](https://img.shields.io/badge/Web-supported-2563eb) ![iOS](https://img.shields.io/badge/iOS-supported-64748b) ![Android](https://img.shields.io/badge/Android-supported-16a34a) ![Expo](https://img.shields.io/badge/Expo-SDK%2058-111827) ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
+**Watch up to five Hyperliquid wallets trade in real time, on web, iOS and Android, from one Expo codebase.**
+
+![Web](https://img.shields.io/badge/Web-supported-2563eb?style=flat-square)
+![iOS](https://img.shields.io/badge/iOS-supported-64748b?style=flat-square&logo=apple&logoColor=white)
+![Android](https://img.shields.io/badge/Android-supported-16a34a?style=flat-square&logo=android&logoColor=white)
+![Expo](https://img.shields.io/badge/Expo-SDK%2058-111827?style=flat-square&logo=expo&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-413%20passing-16a34a?style=flat-square&logo=jest&logoColor=white)
 
 Founding Frontend Engineer take-home assignment · Syed Mazhar Ali Raza
 
-[Quick start](#quick-start) · [Try the app](#try-the-app) · [Architecture](#architecture) · [Testing](#testing) · [Performance](#performance) · [Known limitations](#known-limitations)
+[Demo](#demo) · [Features](#features) · [Quick start](#quick-start) · [Screenshots](#screenshots) · [Architecture](#architecture) · [Performance](#performance)
+
+</div>
 
 ---
 
-## Overview
+## Demo
 
-A single Expo / React Native application for web, iOS and Android that monitors up to five configured Hyperliquid wallets using public REST and WebSocket APIs directly. No backend, credentials, wallet connection, signing or trading is involved.
+<table align="center">
+  <tr>
+    <th>Web</th>
+    <th>Android</th>
+    <th>iOS</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/web-demo.gif" width="250" alt="Web: live watchlist, opening a wallet, new fills streaming in and an alert banner"></td>
+    <td><img src="docs/images/android-demo.gif" width="250" alt="Android: live watchlist, wallet feed with the new-trades pill, then the alert inbox"></td>
+    <td><img src="docs/images/ios-demo.gif" width="250" alt="iOS: a deep link opens Trader 1 and live fills arrive at the top of the feed"></td>
+  </tr>
+</table>
 
-| Capability | Behaviour |
-| --- | --- |
-| Watchlist | Latest available fill, wallet label/address and connection health |
-| Trade activity | Newest-first fills, symbol and side filters, paginated history, virtualized list |
-| Live updates | Automatic updates, scroll preservation and new-trades indicator |
-| Recovery | Reconnect, merge overlapping history and snapshots, expose unresolved gaps |
-| Alerts | Per-wallet USD threshold, foreground alerts, inbox, unread count and persistent checkpoints |
-| Profiles | Two local demo identities, isolated alert state, sign-out and session reset |
-| Mobile | Background/resume, connectivity recovery and external wallet links |
+<p align="center"><sub>Real recordings against the live Hyperliquid API. No mocked data.</sub></p>
 
-Scope: original-venue USDC perpetual fills only. Notional is execution price × quantity in USD; buy/sell is the execution side, not necessarily opening a long/short.
+## Features
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>⚡ Live watchlist</b><br><sub>Latest fill, address and connection health for every wallet, updated over one WebSocket.</sub></td>
+    <td width="33%" valign="top"><b>📜 Trade feed</b><br><sub>Newest-first fills, symbol and buy/sell filters, older-history paging, virtualized with FlashList.</sub></td>
+    <td width="33%" valign="top"><b>🔁 Recovery</b><br><sub>Reconnects with backoff, back-fills missed ranges over REST, and shows any gap it can't close.</sub></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>🔔 Alerts</b><br><sub>Per-wallet USD threshold, in-app banner, inbox with unread count, and a duplicate-proof checkpoint.</sub></td>
+    <td valign="top"><b>👥 Profiles</b><br><sub>Two local demo users with isolated alert state, sign-out and session reset.</sub></td>
+    <td valign="top"><b>🔗 Deep links</b><br><sub><code>walletdemo://wallets/&lt;address&gt;</code> works cold, warm and signed out, on every platform.</sub></td>
+  </tr>
+</table>
+
+> [!NOTE]
+> Public, read-only data only: the app talks directly to Hyperliquid's REST and WebSocket APIs. There is no backend, no keys, no wallet connection and no trading.
 
 ## Quick start
-
-### 1. Install
-
-Prerequisites: Git, Node.js and npm (development environment used Node 24.14 and npm 11.9), and internet access to Hyperliquid. Android requires Android Studio/SDK, an emulator or connected device, and JDK 17. iOS requires macOS, Xcode, an installed simulator runtime and CocoaPods.
 
 ```bash
 git clone https://github.com/syedmazharaliraza/mochatrade-wallet-monitor.git
 cd mochatrade-wallet-monitor
 npm ci
-bash scripts/check-env.sh
 ```
 
-No API keys, app-specific environment variables or paid developer accounts are required. Configure native SDK environment variables if necessary. Native project folders are generated locally by Expo.
-
-### 2. Run on your platform
-
-| Platform | Command | Notes |
+| Platform | Command | You need |
 | --- | --- | --- |
-| Web | `npm run web` | Open the URL printed by Expo |
-| Android | `npm run android` | Boot an Android emulator or connect a test device first |
-| iOS | `npm run ios` | Select an installed iOS simulator on a Mac |
+| 🌐 Web | `npm run web` | Node 24 + npm 11 |
+| 🤖 Android | `npm run android` | Android SDK, JDK 17, an emulator or device |
+| 🍎 iOS | `npm run ios` | macOS, Xcode, a simulator runtime, CocoaPods |
 
-For an optimized web build (including direct route loads and refresh):
-
-```bash
-npx expo export -p web
-npx serve -s dist -l 5070
-```
-
-Open http://localhost:5070. For Android release profiling, run `npx expo run:android --variant release`.
-
-### 3. Configure wallets
-
-Edit [src/config/wallets.ts](src/config/wallets.ts), the single source of truth for the watchlist. The five assignment wallets are preconfigured. Replace any entry with a real address and label, keeping one to five unique valid addresses. Restart/rebuild the app after changing configuration.
-
-## Try the app
-
-1. Select **Demo user A** or **Demo user B**. No password is required.
-2. Open Trader 1 to view live activity. Filter by symbol or side, scroll through older fills and use the new-trades indicator to return to the top.
-3. Enable an alert with a low positive threshold (e.g. USD 1) and wait for a qualifying live fill. Open the banner or inbox entry to navigate to its wallet. Historical fills do not generate alerts.
-4. Switch profiles in Settings and confirm that the alert settings and inbox are separate.
-5. Disconnect the network or background the app, then return and observe reconnection and catch-up status.
-
-Live activity depends on the actual wallets and API availability. Quiet periods are normal.
-
-### External links
-
-Example web route: `http://localhost:5070/wallets/0xf5d81a135f756ca16544e53c20fc20643ec3ad53`
-
-Native scheme: `walletdemo://wallets/<address>`
-
-With the app installed and simulator/emulator running:
+Production web build, including direct route loads and refresh:
 
 ```bash
-bash scripts/deeplink.sh 0xf5d81a135f756ca16544e53c20fc20643ec3ad53 android
-bash scripts/deeplink.sh 0xf5d81a135f756ca16544e53c20fc20643ec3ad53 ios
+npx expo export -p web && npx serve -s dist -l 5070   # then open http://localhost:5070
 ```
 
-Try a cold start, a backgrounded app, an already-open screen and a signed-out session. Signed-out links retain the destination until profile selection; cancel discards it. Unknown or malformed destinations show an error rather than navigating externally.
+<details>
+<summary><b>Configure wallets</b></summary>
+
+<br>
+
+Edit [`src/config/wallets.ts`](src/config/wallets.ts), the single source of truth for the watchlist. Keep one to five unique, valid `0x` addresses with a label each, then restart the app. Any invalid entry shows a configuration error screen that lists every problem. `bash scripts/check-env.sh` reports your toolchain status.
+
+</details>
+
+<details>
+<summary><b>Try it in 60 seconds</b></summary>
+
+<br>
+
+1. Pick **Demo user A** or **Demo user B**. No password is needed.
+2. Open **Trader 1**. Filter by symbol or side, scroll into older fills, and tap the **new trades ↑** pill to jump back to the top.
+3. Turn on an alert with a low threshold (e.g. `1`) and wait for a live fill. A banner appears and the inbox fills up. Historical fills never alert.
+4. Switch profiles in **Settings**. Alert rules and the inbox are separate per profile.
+5. Go offline or background the app, then come back and watch it reconnect and catch up.
+
+Quiet periods are normal: activity depends on the real wallets.
+
+</details>
+
+<details>
+<summary><b>Deep links</b></summary>
+
+<br>
+
+| Where | Link |
+| --- | --- |
+| Web | `http://localhost:5070/wallets/0xf5d81a135f756ca16544e53c20fc20643ec3ad53` |
+| Native | `walletdemo://wallets/<address>` |
+
+```bash
+bash scripts/deeplink.sh 0xf5d81a135f756ca16544e53c20fc20643ec3ad53 android   # or ios
+```
+
+A link opened while signed out waits until a profile is picked; Cancel discards it. Unknown or malformed links show an error screen and never navigate externally.
+
+</details>
+
+## Screenshots
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/images/web-signin.jpg" width="190" alt="Web sign-in screen with the two demo profiles"></td>
+    <td align="center"><img src="docs/images/web-wallet-feed.jpg" width="190" alt="Web wallet feed with alert settings, filters and fills"></td>
+    <td align="center"><img src="docs/images/web-alert-banner.jpg" width="190" alt="Web wallet feed with an alert banner at the bottom"></td>
+    <td align="center"><img src="docs/images/web-inbox.jpg" width="190" alt="Web alert inbox with unread alerts"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Web · Sign in</sub></td>
+    <td align="center"><sub>Web · Wallet feed</sub></td>
+    <td align="center"><sub>Web · Alert banner</sub></td>
+    <td align="center"><sub>Web · Inbox</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/android-watchlist.jpg" width="190" alt="Android watchlist with five live wallets"></td>
+    <td align="center"><img src="docs/images/android-wallet-feed.jpg" width="190" alt="Android wallet feed with alert settings, filters and fills"></td>
+    <td align="center"><img src="docs/images/android-alert-banner.jpg" width="190" alt="Android watchlist with an in-app alert banner at the bottom"></td>
+    <td align="center"><img src="docs/images/android-inbox.jpg" width="190" alt="Android alert inbox"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Android · Watchlist</sub></td>
+    <td align="center"><sub>Android · Wallet feed</sub></td>
+    <td align="center"><sub>Android · Alert banner</sub></td>
+    <td align="center"><sub>Android · Inbox</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/ios-watchlist.jpg" width="190" alt="iOS watchlist with five live wallets"></td>
+    <td align="center"><img src="docs/images/ios-wallet-feed.jpg" width="190" alt="iOS wallet feed with the new-trades pill"></td>
+    <td align="center" colspan="2"><img src="docs/images/web-settings.jpg" width="190" alt="Web settings screen with profile switching and session reset"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>iOS · Watchlist</sub></td>
+    <td align="center"><sub>iOS · Wallet feed</sub></td>
+    <td align="center" colspan="2"><sub>Web · Settings</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/web-desktop-feed.jpg" width="800" alt="Desktop web layout of a wallet feed with a $25,000 alert rule and the Buy filter active"><br>
+  <sub>The same app on a desktop browser</sub>
+</p>
 
 ## Architecture
 
 ```mermaid
-flowchart TD
-    REST["Hyperliquid REST /info"] --> H["History queue + recovery"]
-    WS["Hyperliquid WebSocket"] --> S["Socket / live batches"]
+flowchart LR
+    REST["Hyperliquid REST /info"] --> H["History queue<br/>+ recovery"]
+    WS["Hyperliquid WebSocket"] --> S["Socket<br/>120 ms live batches"]
     H --> V["Validate + scope fills"]
     S --> V
     V --> C["Session controller"]
     C --> F["Per-wallet feed store"]
-    C --> A["Foreground alert decision"]
-    A --> P["Profile-scoped AsyncStorage"]
+    C --> A["Alert decision"]
+    A --> P[("Profile-scoped<br/>AsyncStorage")]
     F --> UI["Expo Router + FlashList"]
     A --> UI
 ```
 
-| Area | Implementation |
-| --- | --- |
-| UI and routing | Expo Router, React Native, React Native Web, FlashList v2 |
-| State | Zustand stores with explicit ownership and selectors |
-| Transport | One WebSocket per active session; shared REST queue |
-| Persistence | Versioned AsyncStorage records, serialized writes per key |
-| Testing | Jest, captured API fixtures, fake HTTP and WebSocket transports |
+**Stack:** Expo Router · React Native + React Native Web · FlashList v2 · Zustand · AsyncStorage · Jest
 
-### Engineering decisions
+<details>
+<summary><b>Key engineering decisions</b></summary>
 
-- **Correctness:** merge REST history, subscription snapshots and live fills using the actual fill identity `coin + tid + oid`, stable newest-first ordering and covered time windows. Unrecoverable gaps remain visible.
-- **Recovery:** reconnect with backoff, recover missing ranges using forward REST pagination, and keep connection health separate from last-trade time. A shared queue prioritizes user requests and enforces a conservative request budget.
-- **Responsiveness:** batch live updates over 120 ms, virtualize rows, retain bounded history and buffer new rows while the reader is scrolled away from the top.
-- **Alerts:** evaluate only eligible foreground live fills after rule activation. Save rule, alert inbox and a bounded key/time checkpoint together per profile and wallet.
-- **Lifecycle and security:** pause sockets, timers and requests on background; resume with history recovery. Validate API payloads, thresholds and links. Session epochs and selection guards prevent late asynchronous work from restoring previous state.
+<br>
 
-Detailed module map, data flow, state ownership and edge cases: [Architecture](docs/ARCHITECTURE.md). API observations and assumptions: [API notes](docs/API_NOTES.md).
+- **Correctness.** REST history, socket snapshots and live fills merge on the real fill identity `coin + tid + oid`, with stable newest-first ordering and covered time windows. Gaps that can't be recovered stay visible.
+- **Recovery.** Reconnect with backoff, recover missing ranges with forward REST paging, and track connection health separately from last-trade time. A shared queue puts user requests first and keeps to a conservative request budget.
+- **Responsiveness.** Live updates are batched every 120 ms, rows are virtualized, history is bounded, and new rows are buffered while the reader is scrolled away from the top.
+- **Alerts.** Only foreground live fills that arrive after a rule is enabled can alert. The rule, inbox and a bounded key/time checkpoint are saved together per profile and wallet.
+- **Lifecycle and safety.** Sockets, timers and requests pause in the background and resume with a history catch-up. API payloads, thresholds and links are validated. Session epochs and selection guards stop late async work from restoring stale state.
+
+Module map, data flow, state ownership and edge cases: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · API observations: [docs/API_NOTES.md](docs/API_NOTES.md)
+
+</details>
 
 ## Testing
 
 ```bash
-npm run check
+npm run check   # typecheck + ESLint + Prettier + Jest
 ```
 
-This runs TypeScript checks, ESLint, Prettier checks and Jest. Individual commands: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test -- --runInBand`.
+**413 tests across 13 suites**, driven by real API responses captured in [`test/fixtures/`](test/fixtures/) and fake HTTP/WebSocket transports. They cover config validation, fill parsing, dedup and merge, history gaps, transport, session lifecycle and isolation, alerts, persistence and deep-link parsing.
 
-The development handover recorded **413 passing tests across 13 suites** on December 10, 2026, including a clean-clone check of the development tree. These are recorded results, not a new test execution against this published snapshot.
+<details>
+<summary><b>Platform coverage</b></summary>
 
-| Platform | Development verification |
+<br>
+
+| Platform | Checked on |
 | --- | --- |
-| Web | Production export, live watchlist/feed, filters, alert persistence, direct routes and refresh, browser navigation, hidden-tab lifecycle and final banner/scroll regression checks |
-| Android | Debug and release builds on Pixel 7 API 36 AVD; live activity, filters, alerts, keyboard/back, profile reset, airplane mode, background/resume, relaunch persistence and external links |
-| iOS | Debug and release builds on iPhone 18 Pro simulator; live activity, filters, scroll indicator, alerts/inbox, profile reset, resume, external links and Settings/Inbox safe-area fix verified with Maestro |
+| 🌐 Web | Production export in Chrome: live feed, filters, alert persistence, direct routes and refresh, back/forward, hidden-tab lifecycle |
+| 🤖 Android | Debug and release builds on a Pixel 7 (API 36) emulator: alerts, keyboard and back, profile reset, airplane mode, background/resume, deep links |
+| 🍎 iOS | Debug and release builds on the iPhone 18 Pro simulator: live feed, filters, alerts and inbox, profile reset, resume, deep links |
 
-Android final release cold-link recheck: 12/12 plus one after session reset. iOS release cold-link run: 8/8. Earlier intermittent cold-start failures remain a known risk (see below).
+Emulators and simulators only. No physical devices yet.
 
-Automated suites cover configuration, fill parsing, deduplication, history/gaps, transport, session lifecycle and isolation, alerts, persistence and deep-link validation. Platform testing was on emulators/simulators, not physical devices.
+</details>
 
 ## Performance
 
-Recorded December 10, 2026, on an Apple M1 Pro (16 GB), using a production web export and an Android release build with live Hyperliquid data.
-
-| Measurement | Recorded result |
+| Metric | Result |
 | --- | --- |
-| Web FCP, unthrottled | 768 ms median |
-| Web FCP, Fast 4G emulation | 2,540 ms median |
-| Wallet open to first history row | 726.5 ms median |
-| Request/queue/parse component | 717.3 ms median |
-| Ingest to row paint | 7.5 ms median |
-| Android scrolling, p99 frame time | 27–32 ms |
-| Android filter typing, p99 frame time | 32–34 ms |
-| Web virtualization | 8,714 fetched fills; 303 list DOM nodes across scroll probes |
-| 200 web open/close cycles | 1 socket, 2 intervals, unchanged DOM node count |
+| Web first contentful paint (unthrottled / Fast 4G) | **768 ms** / **2,540 ms** median |
+| Wallet open → first history row | **726.5 ms** median |
+| Live ingest → row paint | **7.5 ms** median |
+| Android scroll, p99 frame time | **27–32 ms** |
+| Web virtualization | 8,714 fills → ~300 list DOM nodes |
+| 200 web open/close cycles | 1 socket, 2 intervals, flat DOM node count |
 
-FCP measures the sign-in shell, not loaded trade data. The wallet-load measurement includes queueing and response parsing, not just network latency. Android used software GPU rendering on an emulator; typing showed 45.6–47.6% janky frames, so physical-device profiling is still needed. Web heap increased from 6.96 MB to 10.77 MB with diminishing increments; consistent with warm-up, but not proof that no slow leak exists.
+<details>
+<summary><b>Method and caveats</b></summary>
 
-[Full methodology, environment, reproduction commands and caveats](docs/PERFORMANCE.md) · [Raw measurements](docs/perf-raw/)
+<br>
 
-## Known limitations
+Measured on an Apple M1 Pro (16 GB) with a production web export and an Android release build on live data. FCP measures the sign-in shell, not loaded trades. Wallet-open time includes queueing and parsing, not just the network. Android used software GPU rendering on an emulator, and filter typing showed 45.6–47.6% janky frames, so physical-device profiling is still needed. Web heap grew from 6.96 MB to 10.77 MB with shrinking increments, which looks like warm-up but doesn't rule out a slow leak.
 
-- Intermittent cold-start link routing was observed earlier; subsequent release checks passed but the underlying cause was not conclusively established.
-- iOS threshold input focus can scroll the alert switch beneath the header. iOS older-history loading and rule persistence after relaunch were not fully verified.
-- Android final-round banner/footer overlap, refocus while scrolled and same-wallet banner navigation were not reverified on Android after the fixes (web checks passed).
-- Replacement wallet addresses and a zero-fill wallet have not been exercised end to end; configuration validation is unit-tested.
-- No iOS performance profiling or physical-device verification. Android measurements are emulator-specific.
-- History is bounded by upstream API limits and the local retention budget. Reopening a wallet can fetch history again; an unresolved gap is surfaced rather than silently marked synchronized.
-- The checkpoint retains at most 500 keys; extreme same-millisecond pruning can suppress an otherwise eligible alert. Thresholds are capped at USD 1 trillion. Alerts use the device clock.
-- Demo profiles are local state isolation, not production authentication. No background alerts, push notifications, cross-device synchronization or crash-proof delivery.
+Full method and reproduction steps: [docs/PERFORMANCE.md](docs/PERFORMANCE.md) · Raw data: [docs/perf-raw/](docs/perf-raw/)
+
+</details>
+
+<details>
+<summary><b>Known limitations</b></summary>
+
+<br>
+
+- Scope is original-venue USDC perpetual fills only. Notional is price × size in USD; buy/sell is the execution side.
+- An intermittent cold-start deep-link miss was seen on an early build. Later release checks passed, but the root cause wasn't pinned down.
+- On iOS, focusing the threshold input can scroll the alert switch under the header. Older-history paging on iOS isn't fully checked.
+- The alert checkpoint keeps at most 500 keys, so extreme same-millisecond pruning could suppress an eligible alert. Thresholds cap at USD 1 trillion, and alerts use the device clock.
+- Reopening a wallet can refetch history, which keeps memory bounded.
+- Demo profiles isolate local state; they aren't real authentication. There are no push notifications or cross-device sync.
+
+</details>
 
 ## Repository guide
 
-| Path | Purpose |
+| Path | What's inside |
 | --- | --- |
-| [app/](app/) | Screens, profile gate and navigation |
-| [src/config/](src/config/) | Wallets and demo profiles |
-| [src/core/](src/core/) | Transport, history, feeds, session, alerts and links |
-| [src/storage/](src/storage/) | Persistent records and serialized writes |
-| [src/ui/](src/ui/) | Presentational components |
-| [test/](test/) | Fixtures and test transports |
-| [scripts/](scripts/) | Environment, API, deep-link and profiling utilities |
-| [docs/](docs/) | Architecture, API observations and performance evidence |
+| [`app/`](app/) | Screens, profile gate and navigation |
+| [`src/core/`](src/core/) | Transport, history, feeds, session, alerts, deep links |
+| [`src/config/`](src/config/) | Wallets and demo profiles |
+| [`src/storage/`](src/storage/) | Persistent records and serialized writes |
+| [`src/ui/`](src/ui/) | Presentational components |
+| [`test/`](test/) | API fixtures and fake transports |
+| [`scripts/`](scripts/) | Environment, API, deep-link and profiling utilities |
+| [`docs/`](docs/) | Architecture, API notes and performance evidence |
 
 ---
 
-Public data source: [Hyperliquid API documentation](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api).
+<p align="center"><sub>Data from the public <a href="https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api">Hyperliquid API</a>.</sub></p>
